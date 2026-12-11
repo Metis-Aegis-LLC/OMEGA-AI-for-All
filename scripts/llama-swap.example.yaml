@@ -1,0 +1,24 @@
+# llama-swap config for one small node. Copy to llama-swap.yaml (gitignored) and fill in paths.
+# llama-swap keeps one model loaded at a time: asking for another model unloads the current one.
+# That is what lets OMEGA run plans one model at a time on a 32 GB node.
+#
+# Start it with:  llama-swap --config llama-swap.yaml --listen 127.0.0.1:8080
+
+healthCheckTimeout: 900   # big models on a small node can take minutes to load
+
+models:
+  # The chat model. Its name must match llm.chat_model in config.yaml.
+  "chat":
+    cmd: >
+      /path/to/llama-server --port ${PORT}
+      -m /path/to/models/chat-model.gguf
+      -c 32768 -ngl 99 --jinja
+    ttl: 0
+
+  # A second model plan steps can use. Add it to `models:` in config.yaml too.
+  # "coder":
+  #   cmd: >
+  #     /path/to/llama-server --port ${PORT}
+  #     -m /path/to/models/coder-model.gguf
+  #     -c 32768 -ngl 99 --jinja
+  #   ttl: 0

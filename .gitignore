@@ -1,0 +1,11 @@
+# Local settings: node names, addresses and keys never go in git
+config.yaml
+llama-swap.yaml
+*.env
+.env
+
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+reports/private/

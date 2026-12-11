@@ -1,0 +1,112 @@
+"""A stand-in for llama-swap and Hermes: an OpenAI-compatible server with scripted replies.
+
+It records which model each request asked for, so tests can check the swap order.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import socket
+import threading
+import time
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
+
+CALLS: list[dict] = []
+
+PLAN = {
+    "title": "Pendulum check",
+    "goal": "Explain the small-angle pendulum period and plot it.",
+    "done_when": ["Formula stated", "Plot of period vs length exists"],
+    "steps": [
+        {"type": "model", "model": "coder", "title": "Derive", "prompt": "Derive T = 2*pi*sqrt(L/g).", "inputs": []},
+        {"type": "figure", "model": "chat", "title": "Plot", "prompt": "Plot T vs L for L in 0.1..2 m.", "inputs": [1]},
+        {"type": "hermes", "title": "Write file", "prompt": "Save the formula to notes.md", "inputs": [1]},
+        {"type": "model", "model": "chat", "title": "Check", "prompt": "Check step 1.", "inputs": [1, 2]},
+    ],
+}
+
+FIG = """Here it is.
+```python
+import numpy as np
+L = np.linspace(0.1, 2, 50)
+plt.plot(L, 2*np.pi*np.sqrt(L/9.81))
+plt.xlabel("Length (m)"); plt.ylabel("Period (s)"); plt.title("Pendulum period")
+plt.savefig("figure.png", dpi=80, bbox_inches="tight")
+```
+Period grows with the square root of length."""
+
+SEARCH = ("A simple pendulum's period depends on its length and gravity. [S1] "
+          "For small swings the period is about 2 seconds for a 1 metre pendulum. [S1] "
+          "This is my own rounding of the numbers. [no source]\n\n"
+          "Speculation: settled — the passage gives the formula.")
+
+
+def reply_for(model: str, messages: list[dict], path: str) -> str:
+    system = next((m["content"] for m in messages if m["role"] == "system"), "")
+    user = messages[-1]["content"]
+    if path.startswith("/hermes"):
+        return "Wrote notes.md with the formula."
+    if system.startswith("You write search queries"):
+        return "pendulum period\nsimple pendulum formula"
+    if "You turn a conversation into a plan" in system:
+        return "Sure:\n" + json.dumps(PLAN)
+    if "matplotlib" in system and "one step of a larger plan" in system:
+        return FIG
+    if "one step of a larger plan" in system:
+        return f"Result of step from {model}: T = 2π√(L/g)."
+    if "write the readout" in system.lower() or "Write the readout" in system:
+        return "The job succeeded. Both done-when items are met."
+    if "SOURCE PASSAGES the app retrieved" in system:
+        return SEARCH
+    if "draw" in user.lower():
+        return "Here's a figure.\n" + FIG.replace("```python", "```figure")
+    return "Hello from the fake model."
+
+
+def make_app() -> FastAPI:
+    app = FastAPI()
+
+    @app.get("/v1/models")
+    @app.get("/hermes/v1/models")
+    async def models():
+        return {"data": [{"id": "chat"}, {"id": "coder"}]}
+
+    async def completions(request: Request):
+        body = await request.json()
+        path = request.url.path
+        CALLS.append({"model": body["model"], "path": path, "t": time.time()})
+        text = reply_for(body["model"], body["messages"], path)
+
+        async def gen():
+            if path.startswith("/hermes"):
+                yield "data: " + json.dumps({"object": "hermes.tool.progress", "tool": "write_file", "preview": "notes.md"}) + "\n\n"
+            yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"delta": {"reasoning_content": "thinking..."}}]}) + "\n\n"
+            for i in range(0, len(text), 40):
+                await asyncio.sleep(float(os.environ.get("FAKE_DELAY", "0")))
+                yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"delta": {"content": text[i:i + 40]}}]}) + "\n\n"
+            yield "data: [DONE]\n\n"
+        return StreamingResponse(gen(), media_type="text/event-stream")
+
+    app.post("/v1/chat/completions")(completions)
+    app.post("/hermes/v1/chat/completions")(completions)
+    return app
+
+
+def start() -> str:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    server = uvicorn.Server(uvicorn.Config(make_app(), host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    for _ in range(100):
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=0.1).close()
+            break
+        except OSError:
+            time.sleep(0.05)
+    return f"http://127.0.0.1:{port}"

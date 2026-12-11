@@ -1,0 +1,50 @@
+# Copy to config.yaml (which git ignores) and fill in. Never commit node names, addresses or keys.
+
+# The chat model's name, as it's shown in the UI and used in its system prompt.
+assistant_name: OMEGA
+
+# Where the web UI listens. 127.0.0.1 = this machine only. To use it from your phone over Tailscale,
+# set host to this node's Tailscale IP (or 0.0.0.0 behind a firewall) and set an access_key.
+host: 127.0.0.1
+port: 8765
+access_key: ""
+
+# Runs, figures and the source cache live here.
+data_dir: ~/.local/share/omega
+
+# How many times a failed step is retried before the run stops.
+step_retries: 1
+
+llm:
+  # llama-swap's OpenAI-compatible address. It loads one model at a time and swaps on request.
+  base_url: http://127.0.0.1:8080/v1
+  api_key: ""
+  # The llama-swap model name of the chat model (the one you talk to and that writes readouts).
+  chat_model: chat
+  timeout_s: 900
+
+# Models plan steps may use: llama-swap name -> a short description the planner reads.
+models:
+  chat: General reasoning, writing and planning.
+  # coder: A coding model, for writing and reviewing code.
+
+hermes:
+  enabled: true
+  # Hermes Agent's API server (API_SERVER_ENABLED=true in ~/.hermes/.env, then `hermes gateway`).
+  base_url: http://127.0.0.1:8642/v1
+  api_key: ""        # the API_SERVER_KEY you set for Hermes
+  model: hermes-agent
+
+search:
+  wikipedia: true
+  europe_pmc: true
+  arxiv: true
+  searxng_url: ""     # e.g. http://127.0.0.1:8888 if you run SearXNG with format=json enabled
+  alexandria_url: ""  # a local library endpoint, see docs/library-api.md
+  verify: true        # rule 2: checking is the default
+  max_passages: 10
+  cache_days: 30      # rule 3: cached sources older than this are fetched again
+
+figures:
+  timeout_s: 60
+  memory_mb: 2048

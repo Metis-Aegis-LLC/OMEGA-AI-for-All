@@ -1,0 +1,14 @@
+# systemd user unit. Install with scripts/install.sh, or by hand:
+#   cp scripts/omega.service ~/.config/systemd/user/ && systemctl --user enable --now omega
+[Unit]
+Description=OMEGA research workbench
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/OMEGA-AI-for-All
+ExecStart=%h/OMEGA-AI-for-All/.venv/bin/python -m omega.server
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
