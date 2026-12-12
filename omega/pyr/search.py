@@ -82,7 +82,9 @@ def as_markdown(result: dict) -> str:
     s = result["summary"]
     if s.get("speculation"):
         lines.append(f"Speculation: {s['speculation']['level']} — {s['speculation']['reason']}")
-    lines.append(f"Checks: {s['supported']} of {s['cited']} cited claims passed; {s['flagged']} flagged.")
+    uncited = s.get("uncited", 0)
+    lines.append(f"Checks: {s['supported']} of {s['cited']} cited claims passed, {s['cited'] - s['supported']} need checking; "
+                 f"{uncited} statement{'s' if uncited != 1 else ''} had no citation.")
     for c in result["claims"]:
         if c.get("flags"):
             lines.append(f"- Flagged: \"{c['text'][:120]}\" — {'; '.join(c['flags'])}")

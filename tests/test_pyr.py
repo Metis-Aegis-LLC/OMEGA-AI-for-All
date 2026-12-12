@@ -73,3 +73,29 @@ def test_choose_ranks_and_limits():
     assert sum(p["url"] == "https://w/ruby" for p in got) == 4  # 4 per article, web duplicate dropped
     assert sum(p["kind"] == "preprint" for p in got) == 3
     assert [p["id"] for p in got] == [f"S{i}" for i in range(1, len(got) + 1)]
+
+
+def test_summary_counts_add_up():
+    """The answer card used to say e.g. "9 of 12 cited claims passed; 8 flagged": flagged mixed failed
+    citations with uncited sentences. Now the two are counted apart."""
+    from omega.pyr import anchors, search
+    claims = [{"kind": "cited", "flags": []}, {"kind": "cited", "flags": ["weak"]},
+              {"kind": "uncited", "flags": ["no marker"]}, {"kind": "uncited", "flags": ["no marker"]}]
+    s = anchors.summary(claims, {"level": "settled", "reason": "x"}, True)
+    assert (s["cited"], s["supported"], s["uncited"]) == (2, 1, 2)
+    md = search.as_markdown({"answer": "A.", "summary": s, "claims": [], "passages": []})
+    assert "1 of 2 cited claims passed, 1 need checking; 2 statements had no citation." in md
+
+
+def test_failed_source_note_names_the_error(tmp_path):
+    """httpx timeouts have an empty message, so notes used to read just "Europe PMC ... failed: "."""
+    import asyncio
+    import httpx
+    from omega import config
+    from omega.pyr.retrieval import Retriever
+
+    async def boom():
+        raise httpx.ReadTimeout("")
+    r = Retriever(config.Search(), tmp_path)
+    assert asyncio.run(r._try("Europe PMC", boom())) == []
+    assert r.notes == ["Europe PMC failed: ReadTimeout"]

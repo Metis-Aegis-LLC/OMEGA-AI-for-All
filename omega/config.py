@@ -54,6 +54,11 @@ class Config:
     access_key: str = ""
     data_dir: str = "~/.local/share/omega"
     step_retries: int = 1
+    # How much of an earlier step's output a later step sees inline. Longer outputs are cut, and the
+    # step is told where the full file is. Keep it inside the smallest step model's context.
+    step_input_chars: int = 24000
+    # How much of each step's output the readout sees.
+    readout_step_chars: int = 12000
     llm: LLM = field(default_factory=LLM)
     models: dict[str, str] = field(default_factory=lambda: {"chat": "The chat model."})
     hermes: Hermes = field(default_factory=Hermes)

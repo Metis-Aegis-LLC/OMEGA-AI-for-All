@@ -121,3 +121,38 @@ def test_server_access_key(cfg):
         assert client.get("/api/state").status_code == 401
         assert client.get("/api/state", headers={"X-Omega-Key": "s3cret"}).status_code == 200
         assert client.get("/").status_code == 200
+
+
+def test_long_inputs_are_cut_with_a_pointer_and_hermes_gets_full_file_paths(cfg):
+    """A long step output used to be cut at 8000 characters with no way to reach the rest, so a Hermes
+    step saved half a document, and it had to guess where a figure was. Now the cut says where the
+    full output is, and a Hermes step gets every earlier step's files by absolute path."""
+    cfg.step_input_chars = 1000
+
+    async def go():
+        c = Conductor(cfg)
+        plan = await c.make_plan(CONVO)
+        # Pretend steps 1 and 2 are done, step 1 with a long output and step 2 with a figure.
+        plan["status"] = "running"
+        d = c.dir(plan["run_id"])
+        (d / "out/1.md").write_text("x" * 5000 + "THE END")
+        (d / "out/2.md").write_text("![Plot](2.png)")
+        (d / "out/2.png").write_bytes(b"png")
+        plan["steps"][0].update(status="done", output="out/1.md")
+        plan["steps"][1].update(status="done", output="out/2.md")
+        plan["steps"][2]["inputs"] = [1, 2]
+        c.save(plan)
+        fake_llm.CALLS.clear()
+        c.resume_unfinished()
+        return c, await wait_done(c, plan["run_id"])
+
+    c, plan = run(go())
+    assert plan["status"] == "done"
+    d = c.dir(plan["run_id"])
+    hermes = next(x for x in fake_llm.CALLS if x["path"].startswith("/hermes"))
+    text = hermes["messages"][-1]["content"]
+    assert "THE END" not in text and f"cut for length at 1000 of 5007 characters. The full output is in {d / 'out/1.md'}" in text
+    assert "FILES FROM EARLIER STEPS" in text
+    assert f"- step 1: {d / 'out/1.md'}" in text and f"- step 2: {d / 'out/2.png'}" in text
+    model_step = next(x for x in fake_llm.CALLS if x["model"] == "chat" and "OUTPUT OF STEP" in x["messages"][-1]["content"])
+    assert "FILES FROM EARLIER STEPS" not in model_step["messages"][-1]["content"]  # only Hermes can open files

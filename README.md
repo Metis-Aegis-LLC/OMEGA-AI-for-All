@@ -36,15 +36,22 @@ Every source and claim goes through these, adapted from Hank Green's six anchors
 
 ## Run it
 
-Needs Python 3.11+, [llama-swap](https://github.com/mostlygeek/llama-swap) in front of llama-server,
-and optionally Hermes Agent with its API server on.
+Needs Python 3.11+, a model swapper in front of llama-server, and optionally Hermes Agent with its
+API server on. The swapper can be [llama-swap](https://github.com/mostlygeek/llama-swap) or the
+built-in `omega.swap`, which reads the same `llama-swap.yaml` and adds a memory check before every
+load, a memory guard that stops a loaded model before the machine runs out, and never restarts a
+model that crashed (see `omega/swap.py`).
 
 ```bash
 bash scripts/install.sh          # virtualenv, requirements, config.yaml, systemd user unit
 cp scripts/llama-swap.example.yaml llama-swap.yaml   # fill in your model paths
 # edit config.yaml
-systemctl --user enable --now omega
+.venv/bin/python -m omega.swap --config llama-swap.yaml --listen 127.0.0.1:8080   # terminal 1
+.venv/bin/python -m omega.server                                                  # terminal 2
 ```
+
+Nothing starts at boot and nothing restarts itself: if a model or OMEGA crashes it stays down until
+you start it again, and an unfinished run resumes at its first unfinished step.
 
 Then open http://127.0.0.1:8765. Tests: `.venv/bin/python -m pytest -q` (they use a fake model server,
 no GPU or network needed).
@@ -56,6 +63,7 @@ no GPU or network needed).
 | `omega/server.py` | FastAPI: UI, chat and search streams, plans, run events |
 | `omega/conductor.py` | Runs plans step by step, owns the lock, writes `run.log`, resumes after a crash |
 | `omega/llm.py` | Client for any OpenAI-compatible API (llama-swap, Hermes) |
+| `omega/swap.py` | Optional built-in swapper: one model at a time, memory pre-flight, crashed models stay down |
 | `omega/figures.py` | Runs figure code in a separate process with time and memory limits |
 | `omega/pyr/` | Pŷr's search: retrieval, citation parsing, checks, the six rules |
 | `web/` | The UI: cosmic cream and ember night, no build step |

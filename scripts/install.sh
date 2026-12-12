@@ -12,5 +12,6 @@ python3 -m venv .venv
 mkdir -p ~/.config/systemd/user
 sed "s#%h/OMEGA-AI-for-All#$(pwd)#g" scripts/omega.service > ~/.config/systemd/user/omega.service
 systemctl --user daemon-reload
-echo "Installed. Start with: systemctl --user enable --now omega"
+echo "Installed. Start it when you want it: systemctl --user start omega   (or in a terminal: .venv/bin/python -m omega.server)"
+echo "It never starts at boot and never restarts itself; don't enable it."
 echo "Check with: .venv/bin/python -m pytest -q && curl -s http://127.0.0.1:8765/api/health"

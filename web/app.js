@@ -134,7 +134,8 @@
       <div class="md">${md(r.answer)}</div>
       <div style="margin-top:12px">
         <span class="pill ${s.flagged ? 'warn' : 'good'}">${s.supported ?? 0} of ${s.cited ?? 0} cited claims passed</span>
-        ${s.flagged ? `<span class="pill warn">${s.flagged} flagged</span>` : ''}
+        ${s.cited - s.supported ? `<span class="pill warn">${s.cited - s.supported} to check</span>` : ''}
+        ${s.uncited ? `<span class="pill warn">${s.uncited} uncited</span>` : ''}
         <span class="pill ${specClass}" title="${esc(spec ? spec.reason : 'No rating given')}">${esc(spec ? spec.level : 'unrated')}</span>
       </div>
       ${spec && spec.reason ? `<p class="progress-note" style="margin:6px 0 0">${esc(spec.reason)}</p>` : ''}

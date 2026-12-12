@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -226,9 +228,20 @@ def create_app(cfg=None) -> FastAPI:
     return app
 
 
+class RedactKey(logging.Filter):
+    """Keeps the access key out of the access log: image and event URLs carry it as ?key=."""
+    PATTERN = re.compile(r"([?&]key=)[^&\s\"]+")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.args:
+            record.args = tuple(self.PATTERN.sub(r"\1***", a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
 def main():
     import uvicorn
     cfg = config_mod.load()
+    logging.getLogger("uvicorn.access").addFilter(RedactKey())
     uvicorn.run(create_app(cfg), host=cfg.host, port=int(cfg.port))
 
 

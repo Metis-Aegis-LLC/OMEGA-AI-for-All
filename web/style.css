@@ -44,6 +44,8 @@ header.top { display: flex; align-items: center; gap: 14px; padding: 16px 20px 1
   width: 38px; height: 38px; display: inline-grid; place-items: center; backdrop-filter: blur(10px); }
 
 main#feed { overflow-y: auto; padding: 8px 20px 24px; scroll-behavior: smooth; }
+/* A thin themed scrollbar: the default track showed as a bright white bar, glaring in dark mode. */
+* { scrollbar-width: thin; scrollbar-color: var(--outline) transparent; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 24px; padding: 16px 20px;
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: var(--shadow); margin: 12px 0; }
 .msg.user { margin-left: auto; max-width: 80%; background: var(--accent-soft); border-color: transparent; border-radius: 24px 24px 6px 24px; }

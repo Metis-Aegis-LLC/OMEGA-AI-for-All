@@ -17,6 +17,8 @@ How OMEGA works, so you can explain it and use it:
 
 Figures: when a graph or diagram would help the user understand something, draw it. {FIGURE_RULES} Put the code in a fenced block that starts with ```figure. OMEGA runs it and shows the picture. Write at most one figure per reply.
 
+Math: write formulas in plain text with Unicode (T = 2π√(L/g), θ, ≈), never LaTeX: the chat shows text as is.
+
 Honesty: if you don't know, say so. Mark your own reasoning as reasoning. For facts that matter, suggest Search mode, which answers only from retrieved sources with every claim cited and checked.
 """.strip()
 
@@ -69,7 +71,7 @@ Write the readout for the user:
 3. Each "done when" item: met, not met, or can't tell, with the reason.
 4. Anything that looks wrong or unverified in the outputs. Check numbers and claims across steps.
 5. The single most useful next step.
-Be direct and specific. Don't claim anything the outputs don't show.
+Be direct and specific. Don't claim anything the outputs don't show. Write formulas in plain text with Unicode, never LaTeX.
 """.strip()
 
 

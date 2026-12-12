@@ -1,14 +1,14 @@
 # systemd user unit. Install with scripts/install.sh, or by hand:
-#   cp scripts/omega.service ~/.config/systemd/user/ && systemctl --user enable --now omega
+#   cp scripts/omega.service ~/.config/systemd/user/ && systemctl --user daemon-reload
+# Start it by hand when you want it: systemctl --user start omega
+#
+# By design there is no Restart= and no [Install] section (Metis Aegis lab rules):
+# OMEGA never restarts itself after a crash and never starts at boot or login.
+# If it dies, it stays down until you start it again; an unfinished run resumes then.
 [Unit]
 Description=OMEGA research workbench
-After=network-online.target
 
 [Service]
 WorkingDirectory=%h/OMEGA-AI-for-All
 ExecStart=%h/OMEGA-AI-for-All/.venv/bin/python -m omega.server
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
+Restart=no

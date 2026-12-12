@@ -101,6 +101,8 @@ def summary(claims: list[dict], speculation: dict | None, verify_on: bool) -> di
         "cited": len(cited),
         "supported": len(supported),
         "flagged": len(flagged),
+        # flagged = cited claims that failed a check + statements with no citation at all
+        "uncited": sum(1 for c in claims if c["kind"] == "uncited"),
         "speculation": speculation,
         "notes": notes,
     }

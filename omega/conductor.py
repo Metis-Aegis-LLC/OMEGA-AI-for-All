@@ -19,7 +19,6 @@ from .pyr import search as pyr_search
 
 STEP_TYPES = {"model", "hermes", "figure", "search"}
 MAX_STEPS = 8
-MAX_INPUT_CHARS = 8000
 
 
 class Busy(Exception):
@@ -204,14 +203,28 @@ class Conductor:
             self._cancel.discard(run_id)
             self.active = None
 
+    def step_files(self, run_id: str, n: int) -> list[Path]:
+        """Every file step n left in out/: its text output plus any PNG or JSON it wrote."""
+        out = self.dir(run_id) / "out"
+        return sorted(p for p in out.glob(f"{n}.*") if p.is_file())
+
     def _inputs(self, plan: dict, step: dict) -> str:
-        parts = []
+        limit = max(1000, int(self.cfg.step_input_chars))
+        parts, files = [], []
         for i in step["inputs"]:
             prev = plan["steps"][i - 1]
             text = self.read_output(plan["run_id"], prev) or "(no output)"
-            if len(text) > MAX_INPUT_CHARS:
-                text = text[:MAX_INPUT_CHARS] + "\n…(cut for length)"
+            paths = self.step_files(plan["run_id"], i)
+            if len(text) > limit:
+                where = f" The full output is in {paths[0]}." if paths else ""
+                text = text[:limit] + f"\n…(cut for length at {limit} of {len(text)} characters.{where})"
             parts.append(f"OUTPUT OF STEP {i} ({prev['title']}):\n{text}")
+            files += [f"- step {i}: {p}" for p in paths]
+        if step["type"] == "hermes" and files:
+            # Hermes can read files, so it gets the full outputs and any figures by absolute path
+            # instead of guessing at relative names like "3.png" in the text above.
+            parts.append("FILES FROM EARLIER STEPS (complete, use these rather than the text above when copying):\n"
+                         + "\n".join(files))
         return "\n\n".join(parts)
 
     def read_output(self, run_id: str, step: dict) -> str:
@@ -319,8 +332,9 @@ class Conductor:
         parts = [(self.dir(run_id) / "spec.md").read_text(), f"OUTCOME: {plan.get('outcome', plan['status'])}"]
         for s in plan["steps"]:
             out = self.read_output(run_id, s)
-            if len(out) > 5000:
-                out = out[:5000] + "\n…(cut for length)"
+            cap = max(1000, int(self.cfg.readout_step_chars))
+            if len(out) > cap:
+                out = out[:cap] + f"\n…(cut for this readout at {cap} of {len(out)} characters; the step's full output is saved)"
             parts.append(f"STEP {s['n']}: {s['title']} [{s['type']}, {s['model']}] status={s['status']}"
                          + (f" error={s['error']}" if s.get("error") else "") + f"\n{out or '(no output)'}")
         parts.append(f"RUN LOG (end):\n{log_text}")

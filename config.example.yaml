@@ -15,6 +15,12 @@ data_dir: ~/.local/share/omega
 # How many times a failed step is retried before the run stops.
 step_retries: 1
 
+# How much of an earlier step's output a later step sees inline (longer outputs are cut and the step
+# is told where the full file is; Hermes steps also get every earlier file's absolute path).
+# Keep it inside your smallest step model's context. And how much of each step the readout sees.
+step_input_chars: 24000
+readout_step_chars: 12000
+
 llm:
   # llama-swap's OpenAI-compatible address. It loads one model at a time and swaps on request.
   base_url: http://127.0.0.1:8080/v1

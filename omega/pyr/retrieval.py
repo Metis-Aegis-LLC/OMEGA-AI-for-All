@@ -83,7 +83,7 @@ class Retriever:
         try:
             return await coro
         except Exception as e:  # one source failing never stops the search
-            self.notes.append(f"{label} failed: {e}")
+            self.notes.append(f"{label} failed: {type(e).__name__}{f': {e}' if str(e) else ''}")
             return []
 
     # ---- sources -------------------------------------------------------------------------

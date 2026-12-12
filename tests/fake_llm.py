@@ -78,7 +78,7 @@ def make_app() -> FastAPI:
     async def completions(request: Request):
         body = await request.json()
         path = request.url.path
-        CALLS.append({"model": body["model"], "path": path, "t": time.time()})
+        CALLS.append({"model": body["model"], "path": path, "t": time.time(), "messages": body["messages"]})
         text = reply_for(body["model"], body["messages"], path)
 
         async def gen():
