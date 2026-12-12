@@ -25,6 +25,10 @@
     <button class="icon-btn" id="theme-btn" title="Light or dark" aria-label="Switch light or dark">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
     </button>
+    <button class="icon-btn" id="settings-btn" title="Settings and system check" aria-label="Settings">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="dot" id="health-dot" aria-hidden="true"></span>
+    </button>
   </header>
 
   <main id="feed" aria-live="polite">
@@ -52,11 +56,47 @@
 <aside class="drawer" id="drawer" aria-label="Past runs">
   <div style="display:flex;align-items:center;margin-bottom:12px"><h2 style="margin:0">Runs</h2><div class="spacer"></div><button class="icon-btn" id="drawer-close" aria-label="Close">✕</button></div>
   <div id="run-list"></div>
-  <div class="section-label" style="margin-top:20px">Access key</div>
-  <p style="font-size:14px;color:var(--muted);margin:0 0 6px">Only needed if config.yaml sets one.</p>
-  <input id="key" type="password" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--text)">
   <div class="actions"><button class="btn ghost" id="new-chat">New chat</button></div>
 </aside>
+<div class="scrim" id="scrim"></div>
+<section class="settings" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+  <div class="settings-head"><h2 id="settings-title">Settings</h2><div class="spacer"></div>
+    <button class="icon-btn" id="settings-close" aria-label="Close settings">✕</button></div>
+
+  <div class="set-group" id="set-connection">
+    <div class="section-label">Connection</div>
+    <p class="hint" id="key-hint">OMEGA can ask for an access key when other devices can reach it. Paste the key you were given.</p>
+    <div class="key-row">
+      <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="Access key">
+      <button class="btn ghost small" id="key-show" type="button">Show</button>
+      <button class="btn accent small" id="key-save" type="button">Save</button>
+    </div>
+    <p class="key-status" id="key-status"></p>
+  </div>
+
+  <div class="set-group">
+    <div class="section-label">System check</div>
+    <div class="check-head"><p class="hint" id="check-summary">Checks every part OMEGA needs.</p>
+      <button class="btn ghost small" id="check-btn" type="button">Check now</button></div>
+    <div class="parts" id="parts"></div>
+  </div>
+
+  <div class="set-group">
+    <div class="section-label">Appearance</div>
+    <div class="seg" id="theme-seg" role="radiogroup" aria-label="Theme">
+      <button data-theme="auto" role="radio">Match device</button><button data-theme="light" role="radio">Light</button><button data-theme="dark" role="radio">Dark</button>
+    </div>
+  </div>
+
+  <div class="set-group">
+    <div class="section-label">Conversation</div>
+    <p class="hint">The chat is kept in this browser only. Plans and readouts stay under Runs.</p>
+    <button class="btn ghost small" id="clear-chat" type="button">Start a new chat</button>
+  </div>
+
+  <p class="hint about" id="about"></p>
+</section>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

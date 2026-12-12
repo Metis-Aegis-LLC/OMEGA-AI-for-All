@@ -56,6 +56,43 @@
     return out.join('\n').replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
   }
 
+  // ---- friendly errors -------------------------------------------------------------------------
+  /** Turns a raw error into words a person can act on, plus what to do next. */
+  function explain(raw) {
+    const m = String(raw || '');
+    if (/access key/i.test(m)) return { kind: 'key', title: `${S.name} needs its access key`,
+      text: "This browser doesn't have the key yet, or it has changed. Add it in Settings, then try again." };
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(m)) return { kind: 'offline', title: `Can't reach ${S.name}`,
+      text: "The OMEGA server isn't answering. Check that it's running on the node and that this device is on the same network." };
+    if (/crashed earlier|stays down until/i.test(m)) return { kind: 'crashed', title: 'The model is switched off after a crash',
+      text: 'For safety, a model that crashed stays off until a person allows it again. The system check shows it, with a button to allow it.' };
+    if (/memavailable|not enough memory|memory guard/i.test(m)) return { kind: 'memory', title: 'Not enough free memory to load the model',
+      text: 'Something else on the node is using the memory. The system check shows how much is free.' };
+    if (/locked|is in progress/i.test(m)) return { kind: 'locked', warn: true, title: 'A plan is running',
+      text: 'The chat is locked until the plan finishes. You can follow it above, or cancel it.' };
+    if (/HTTP 50[234]|unreachable|not answering|connection refused|connection attempts failed|connecterror|readerror|readtimeout/i.test(m)) return { kind: 'down',
+      title: "A part of OMEGA isn't answering", text: 'Run the system check to see which part, and how to bring it back.' };
+    return { kind: 'other', title: 'Something went wrong', text: 'The system check can tell you whether every part is working.' };
+  }
+
+  /** The error box: what happened, what to do, and a button that does it. */
+  function oopsBox(raw, { retry } = {}) {
+    const x = explain(raw);
+    const box = el(`<div class="oops ${x.warn ? 'warn' : ''}" role="alert"><strong>${esc(x.title)}</strong><p>${esc(x.text)}</p>
+      <div class="actions"></div><details><summary>Details</summary>${esc(raw)}</details></div>`);
+    const acts = box.querySelector('.actions');
+    const add = (label, fn, cls = 'ghost') => { const b = el(`<button class="btn ${cls}">${label}</button>`); b.onclick = fn; acts.append(b); };
+    if (x.kind === 'key') add('Open settings', () => Settings.open('key'), 'accent');
+    else if (x.kind !== 'locked') add('Check the system', () => Settings.open('check'), 'accent');
+    if (retry && x.kind !== 'locked') add('Try again', retry);
+    return box;
+  }
+
+  function toast(text, ms = 2600) {
+    const t = $('#toast'); t.textContent = text; t.classList.add('show');
+    clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), ms);
+  }
+
   // ---- living background (Pŷr's, with a working mood that flickers like a fire) -------------------
   const Living = (() => {
     const c = $('#living'), ctx = c.getContext('2d');
@@ -105,14 +142,20 @@
     document.documentElement.classList.toggle('dark', dark);
     document.querySelector('meta[name=theme-color]').content = dark ? '#14100E' : '#FFFBF5';
   }
-  applyTheme(localStorage.getItem('omega.theme'));
-  $('#theme-btn').onclick = () => {
-    const dark = !document.documentElement.classList.contains('dark');
-    localStorage.setItem('omega.theme', dark ? 'dark' : 'light'); applyTheme(dark ? 'dark' : 'light');
-  };
+  function setTheme(t) {
+    if (t === 'auto') localStorage.removeItem('omega.theme'); else localStorage.setItem('omega.theme', t);
+    applyTheme(t);
+    document.querySelectorAll('#theme-seg button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.theme === t)));
+  }
+  setTheme(localStorage.getItem('omega.theme') || 'auto');
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(localStorage.getItem('omega.theme')));
+  $('#theme-btn').onclick = () => setTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+  document.querySelectorAll('#theme-seg button').forEach((b) => { b.onclick = () => setTheme(b.dataset.theme); });
 
   // ---- rendering messages ------------------------------------------------------------------------
   function msgCard(m) {
+    const legacy = !m.error && m.role === 'assistant' && /\*Something went wrong: ([^*]+)\*$/.exec(m.content || '');
+    if (legacy) m = { ...m, error: legacy[1], content: m.content.slice(0, legacy.index).trim() };
     const who = m.role === 'user' ? 'You' : S.name;
     const card = el(`<div class="card msg ${m.role}"><div class="who">${esc(who)}${m.mode === 'search' ? ' · search' : ''}${m.label ? ' · ' + esc(m.label) : ''}</div><div class="body"></div></div>`);
     const body = card.querySelector('.body');
@@ -122,6 +165,10 @@
       (m.figure ? `<img class="figure" src="${m.figure}${keyQ()}" alt="Figure">` : '') +
       (m.figureError ? `<p class="progress-note">The figure code failed: ${esc(m.figureError)}</p>` : '') +
       (m.runOutputs ? `<div class="section-label">Step outputs</div>${m.runOutputs}` : '');
+    if (m.error) {
+      if (!m.content && !m.search) body.querySelector('.md')?.remove();
+      body.append(oopsBox(m.error, { retry: m === S.messages[S.messages.length - 1] && m.retry ? () => retry(m) : null }));
+    }
     return card;
   }
 
@@ -188,6 +235,16 @@
     }
   }
 
+  /** Takes the failed reply and its question off the chat and asks again. */
+  function retry(m) {
+    if (S.busy || S.locked) return;
+    const i = S.messages.indexOf(m);
+    if (i < 0) return;
+    S.messages.splice(i - 1, 2); save(); renderAll();
+    if (m.mode) setMode(m.mode);
+    input.value = m.retry; send();
+  }
+
   async function send() {
     const text = input.value.trim();
     if (!text || S.busy || S.locked) return;
@@ -214,7 +271,8 @@
         scrollDown();
       });
     } catch (e) {
-      reply.content = (reply.content ? reply.content + '\n\n' : '') + `*Something went wrong: ${e.message}*`;
+      reply.error = e.message; reply.retry = text;
+      if (explain(e.message).kind !== 'locked') checkSoon();
     } finally {
       S.messages.push(reply); save();
       card.replaceWith(msgCard(reply)); scrollDown(); setBusy(false);
@@ -257,7 +315,9 @@
           const started = await api(`/api/runs/${plan.run_id}/approve`, { method: 'POST' });
           Object.assign(plan, edited, started); save();
           card.replaceWith(planCard(plan)); watchRun(plan.run_id);
-        } catch (e) { alert(e.message); }
+        } catch (e) {
+          card.querySelector('.oops')?.remove(); card.append(oopsBox(e.message));
+        }
       };
     }
     return card;
@@ -272,7 +332,9 @@
     try {
       const plan = await api('/api/plan', { method: 'POST', body: JSON.stringify({ messages: history }) });
       note.remove(); S.messages.push({ role: 'plan', plan }); save(); feed.append(planCard(plan)); scrollDown();
-    } catch (e) { note.innerHTML = `<p class="progress-note">Couldn't make a plan: ${esc(e.message)}</p>`; }
+    } catch (e) {
+      note.innerHTML = `<p class="progress-note">Couldn't make a plan.</p>`; note.append(oopsBox(e.message, { retry: () => { note.remove(); makePlan(); } }));
+    }
     finally { setBusy(false); }
   }
 
@@ -286,7 +348,8 @@
       <div class="bar"><div></div></div><div class="ticker" id="ticker"></div>
       <p class="progress-note" style="margin:8px 0 0">The chat is locked while the plan runs. ${esc(S.name)} is unloaded and will be back for the readout.</p></div>`);
     feed.append(lockEl); scrollDown();
-    lockEl.querySelector('#cancel-run').onclick = () => api(`/api/runs/${runId}/cancel`, { method: 'POST' }).catch(() => {});
+    lockEl.querySelector('#cancel-run').onclick = () => api(`/api/runs/${runId}/cancel`, { method: 'POST' })
+      .then(() => toast('Cancelling after the current step…')).catch((e) => toast(explain(e.message).title));
     const ticker = lockEl.querySelector('#ticker');
     const es = new EventSource(`/api/runs/${runId}/events${keyQ()}`);
     es.onmessage = async (e) => {
@@ -353,9 +416,8 @@
   }
   $('#runs-btn').onclick = openDrawer;
   $('#drawer-close').onclick = () => $('#drawer').classList.remove('open');
-  $('#key').value = S.key;
-  $('#key').onchange = (e) => { S.key = e.target.value.trim(); localStorage.setItem('omega.key', S.key); boot(); };
-  $('#new-chat').onclick = () => { S.messages = []; save(); $('#drawer').classList.remove('open'); renderAll(); };
+  function newChat() { S.messages = []; save(); renderAll(); toast('New chat started'); }
+  $('#new-chat').onclick = () => { $('#drawer').classList.remove('open'); newChat(); };
 
   // ---- input ----------------------------------------------------------------------------------------
   function autosize() { input.style.height = 'auto'; input.style.height = Math.min(200, input.scrollHeight) + 'px'; }
@@ -368,17 +430,179 @@
   }
   $('#mode-chat').onclick = () => setMode('chat'); $('#mode-search').onclick = () => setMode('search');
 
+  function noteWithButton(text, label, fn) {
+    const n = $('#status-note'); n.innerHTML = `${esc(text)} `;
+    const b = el(`<button class="status-btn">${esc(label)}</button>`); b.onclick = fn; n.append(b);
+  }
+
   async function boot() {
+    let ping;
+    try { ping = await (await fetch('/api/ping', { headers: headers() })).json(); }
+    catch { renderAll(); setBusy(false); noteWithButton("Can't reach OMEGA.", 'Check the system', () => Settings.open('check')); setDot('bad'); return; }
+    if (!ping.key_ok) {
+      renderAll(); setBusy(false); setDot('warn');
+      noteWithButton(S.key ? "The saved access key doesn't fit." : 'OMEGA needs its access key.', 'Add the key', () => Settings.open('key'));
+      if (!boot.asked) { boot.asked = true; Settings.open('key'); }
+      return;
+    }
     try {
       const st = await api('/api/state');
       S.name = st.assistant_name; $('#who').textContent = `with ${st.assistant_name}`;
-      renderAll();
+      $('#about').textContent = `${st.assistant_name} · chat model “${st.chat_model}” · ${Object.keys(st.models).length} models`;
+      renderAll(); setBusy(false);
       if (st.active_run) watchRun(st.active_run);
+      Settings.check({ quiet: true });
     } catch (e) {
-      renderAll();
-      $('#status-note').textContent = e.message.includes('access key') ? 'Enter the access key under Runs.' : `Can't reach OMEGA: ${e.message}`;
+      renderAll(); setBusy(false);
+      noteWithButton(explain(e.message).title + '.', 'Check the system', () => Settings.open('check'));
     }
-    setBusy(false);
   }
+
+  // ---- settings and the system check ----------------------------------------------------------------
+  function setDot(state) { const d = $('#health-dot'); d.className = `dot ${state || ''}`; }
+  let checkTimer = null;
+  function checkSoon() { clearTimeout(checkTimer); checkTimer = setTimeout(() => Settings.check({ quiet: true }), 400); }
+
+  const Settings = (() => {
+    const panel = $('#settings'), scrim = $('#scrim'), keyIn = $('#key'), keyStatus = $('#key-status'), parts = $('#parts');
+    let lastFocus = null, checking = false;
+    const GiB = (mib) => `${(mib / 1024).toFixed(1)} GiB`;
+
+    function open(focus) {
+      lastFocus = document.activeElement;
+      panel.hidden = false; scrim.classList.add('open');
+      keyIn.value = S.key;
+      const target = focus === 'key' ? $('#set-connection') : focus === 'check' ? parts.closest('.set-group') : null;
+      if (target) { target.classList.remove('attention'); void target.offsetWidth; target.classList.add('attention'); target.scrollIntoView({ block: 'nearest' }); }
+      (focus === 'key' ? keyIn : $('#settings-close')).focus();
+      check();
+    }
+    function close() { panel.hidden = true; scrim.classList.remove('open'); lastFocus?.focus?.(); }
+
+    async function saveKey() {
+      const k = keyIn.value.trim();
+      keyStatus.className = 'key-status'; keyStatus.textContent = 'Checking the key…';
+      try {
+        const r = await (await fetch('/api/ping', { headers: k ? { 'X-Omega-Key': k } : {} })).json();
+        if (!r.key_ok) { keyStatus.className = 'key-status bad'; keyStatus.textContent = k ? "That key doesn't fit. Check for a missing character." : 'A key is needed.'; return; }
+        S.key = k; localStorage.setItem('omega.key', k);
+        keyStatus.className = 'key-status ok'; keyStatus.textContent = r.key_required ? '✓ Key accepted. Saved in this browser.' : '✓ No key needed here.';
+        toast('Connected'); boot(); check();
+      } catch { keyStatus.className = 'key-status bad'; keyStatus.textContent = "Can't reach OMEGA to check the key."; }
+    }
+
+    function row({ state, name, sub = '', detail = '', desc = '', fix = '', actions = [] }) {
+      const r = el(`<div class="part ${state}"><span class="dot ${state}"></span>
+        <div><div class="name">${esc(name)}${sub ? `<small>${esc(sub)}</small>` : ''}</div><div class="state">${esc(detail)}</div>${desc ? `<div class="desc">${esc(desc)}</div>` : ''}</div>
+        <div class="acts"></div>${fix ? `<div class="fix">${esc(fix)}</div>` : ''}</div>`);
+      actions.forEach(([label, fn, cls]) => { const b = el(`<button class="btn ${cls || 'ghost'}">${esc(label)}</button>`); b.onclick = () => fn(b, r); r.querySelector('.acts').append(b); });
+      return r;
+    }
+    function result(r, ok, text) { r.querySelector('.result')?.remove(); r.append(el(`<div class="result ${ok ? 'ok' : 'bad'}">${esc(text)}</div>`)); }
+
+    async function testModel(m, b, r) {
+      if (S.locked) { result(r, false, 'A plan is running. Test after it finishes.'); return; }
+      b.disabled = true; b.textContent = 'Testing…'; r.classList.add('loading');
+      result(r, true, m.loaded ? 'Asking it for a one-word reply…' : 'Loading it and asking for a one-word reply. This can take a minute…');
+      try {
+        const t = await api(`/api/system/models/${encodeURIComponent(m.name)}/test`, { method: 'POST' });
+        if (t.ok) result(r, true, `✓ Answered in ${t.seconds} s: “${t.reply}”`);
+        else { result(r, false, `✗ ${explain(t.error).title}. ${t.error}`); }
+      } catch (e) { result(r, false, `✗ ${explain(e.message).title}`); }
+      b.disabled = false; b.textContent = 'Test'; r.classList.remove('loading');
+      check({ keepResults: true });
+    }
+
+    async function clearCrash(m, b, r) {
+      if (!confirm(`Allow “${m.name}” to load again?\n\nIt was switched off after a crash or out-of-memory stop. It won't load now, only the next time it's used. If it keeps crashing, look at the node first.`)) return;
+      b.disabled = true;
+      try { await api(`/api/system/models/${encodeURIComponent(m.name)}/clear`, { method: 'POST' }); toast(`${m.name} may load again`); check(); }
+      catch (e) { b.disabled = false; result(r, false, explain(e.message).title); }
+    }
+
+    async function check({ quiet = false, keepResults = false } = {}) {
+      if (checking) return; checking = true;
+      const results = keepResults ? new Map([...parts.querySelectorAll('.part')].map((p) => [p.dataset.key, p.querySelector('.result')])) : new Map();
+      const btn = $('#check-btn'); btn.disabled = true; btn.textContent = 'Checking…';
+      if (!quiet || !parts.children.length) parts.querySelectorAll('.part').forEach((p) => p.classList.add('loading'));
+      const rows = []; let bad = 0, warn = 0;
+      const push = (key, spec) => { const r = row(spec); r.dataset.key = key; if (results.get(key)) r.append(results.get(key)); rows.push(r);
+        if (spec.state === 'bad') bad++; else if (spec.state === 'warn') warn++; };
+      try {
+        let ping;
+        try { ping = await (await fetch('/api/ping', { headers: headers() })).json(); }
+        catch { push('omega', { state: 'bad', name: 'OMEGA server', detail: 'Not answering',
+          fix: 'Start OMEGA on the node, then reload this page. If it is running, check that this device is on the same network.' }); return; }
+        if (!ping.key_ok) {
+          push('omega', { state: 'warn', name: 'OMEGA server', detail: 'Running, but this browser has no working access key',
+            fix: 'Enter the access key above. The other parts can be checked once it is accepted.' });
+          keyStatus.className = 'key-status bad'; keyStatus.textContent = S.key ? "The saved key doesn't fit." : 'No key saved in this browser yet.';
+          return;
+        }
+        if (ping.key_required && !keyStatus.textContent) { keyStatus.className = 'key-status ok'; keyStatus.textContent = '✓ Key accepted.'; }
+        if (!ping.key_required) $('#key-hint').textContent = "This OMEGA doesn't ask for a key. You can leave this empty.";
+        const st = await api('/api/system');
+        const sw = st.swapper;
+        push('omega', { state: 'ok', name: 'OMEGA server', detail: st.omega.active_run ? 'Running · a plan is in progress' : 'Running' });
+        if (!sw.ok) push('swapper', { state: 'bad', name: 'Model swapper', detail: sw.error || 'Not answering',
+          fix: `OMEGA can't reach the model swapper (${sw.url}). Start it on the node, then press Check now. Chat, search and plans all need it.` });
+        else {
+          const loaded = sw.current ? `“${sw.current}” loaded` : 'nothing loaded';
+          push('swapper', { state: 'ok', name: 'Model swapper', sub: sw.kind === 'omega-swap' ? 'omega-swap' : '',
+            detail: sw.kind === 'omega-swap' ? `Running · ${loaded}${sw.busy ? ' · answering now' : ''}` : `Running · ${sw.models.length} models (no live details from this swapper)` });
+          if (sw.mem_available_mib != null) {
+            const low = sw.mem_available_mib < 4096;
+            push('memory', { state: low ? 'warn' : 'ok', name: 'Free memory', detail: `${GiB(sw.mem_available_mib)} available on the node`,
+              fix: low ? 'Memory is low. A larger job could be stopped by the memory guard. Close other programs on the node if you can.' : '' });
+          }
+        }
+        st.models.forEach((m) => {
+          const sub = m.chat ? 'chat model' : '', desc = m.description;
+          const test = ['Test', (b, r) => testModel(m, b, r)];
+          if (!sw.ok) push(`m:${m.name}`, { state: 'idle', name: m.name, sub, desc, detail: 'Unknown until the swapper answers' });
+          else if (m.crashed) push(`m:${m.name}`, { state: 'bad', name: m.name, sub, desc, detail: 'Switched off after a crash',
+            fix: 'For safety it stays off until a person allows it again. If it was stopped on purpose, or you have fixed the cause, allow it.',
+            actions: [['Allow loading again', (b, r) => clearCrash(m, b, r), 'accent']] });
+          else if (!m.listed) push(`m:${m.name}`, { state: 'bad', name: m.name, sub, desc, detail: "The swapper doesn't have this model",
+            fix: 'Add it to llama-swap.yaml on the node, or remove it from models in config.yaml.' });
+          else if (m.loaded) push(`m:${m.name}`, { state: 'ok', name: m.name, sub, desc, detail: 'Loaded and ready', actions: [test] });
+          else push(`m:${m.name}`, { state: 'ok', name: m.name, sub, desc,
+            detail: `Ready · loads when needed${m.load_seconds ? ` (about ${Math.round(m.load_seconds)} s)` : ''}${sw.current ? `, swapping out “${sw.current}”` : ''}`, actions: [test] });
+        });
+        const h = st.hermes;
+        if (!h.enabled) push('hermes', { state: 'idle', name: 'Hermes Agent', detail: 'Turned off in config.yaml. Plans won’t use tool steps.' });
+        else if (h.ok) push('hermes', { state: 'ok', name: 'Hermes Agent', detail: 'Running · plans can use tool steps' });
+        else push('hermes', { state: 'bad', name: 'Hermes Agent', detail: h.error || 'Not answering',
+          fix: 'Chat and search still work, but plan steps that use Hermes will fail. Start the Hermes gateway on the node, then press Check now.' });
+        push('search', { state: st.search.sources.length ? 'ok' : 'warn', name: 'Web search', detail: st.search.sources.length
+          ? `${st.search.sources.join(', ')}${st.search.verify ? ' · claims are checked against sources' : ''}` : 'No sources turned on in config.yaml' });
+        if (sw.events?.length) {
+          const ev = el(`<details class="events"><summary>Recent swapper activity</summary>${sw.events.map((e) => `<div>${esc(e)}</div>`).join('')}</details>`);
+          const box = el('<div class="part events-box"></div>'); box.append(ev); rows.push(box);
+        }
+      } catch (e) {
+        push('omega', { state: 'bad', name: 'System check', detail: explain(e.message).title, fix: e.message });
+      } finally {
+        parts.replaceChildren(...rows);
+        $('#check-summary').textContent = bad ? `${bad} part${bad > 1 ? 's' : ''} need${bad > 1 ? '' : 's'} attention.` : warn ? 'Working, with a warning.' : 'Everything is working.';
+        $('#check-summary').append(el(`<span> · checked ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>`));
+        setDot(bad ? 'bad' : warn ? 'warn' : 'ok');
+        btn.disabled = false; btn.textContent = 'Check now'; checking = false;
+      }
+    }
+
+    $('#settings-btn').onclick = () => open();
+    $('#settings-close').onclick = close; scrim.onclick = close;
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) close(); });
+    $('#key-save').onclick = saveKey;
+    keyIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveKey(); });
+    $('#key-show').onclick = () => { const show = keyIn.type === 'password'; keyIn.type = show ? 'text' : 'password'; $('#key-show').textContent = show ? 'Hide' : 'Show'; };
+    $('#check-btn').onclick = () => check();
+    $('#clear-chat').onclick = () => { if (!S.messages.length || confirm('Start a new chat? The current conversation is cleared from this browser.')) { newChat(); close(); } };
+    // A quiet check every two minutes keeps the dot on the gear honest, only while the page is visible.
+    setInterval(() => { if (!document.hidden && panel.hidden && !S.busy) check({ quiet: true }); }, 120000);
+    return { open, close, check };
+  })();
+
   boot();
 })();

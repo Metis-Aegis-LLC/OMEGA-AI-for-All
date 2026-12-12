@@ -13,9 +13,12 @@ import time
 
 import uvicorn
 from fastapi import FastAPI, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
 CALLS: list[dict] = []
+# What the fake answers on omega-swap's /running; None means it acts like a plain server without one.
+RUNNING: dict | None = None
+CLEARED: list[str] = []
 
 PLAN = {
     "title": "Pendulum check",
@@ -74,6 +77,17 @@ def make_app() -> FastAPI:
     @app.get("/hermes/v1/models")
     async def models():
         return {"data": [{"id": "chat"}, {"id": "coder"}]}
+
+    @app.get("/running")
+    async def running():
+        if RUNNING is None:
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
+        return RUNNING
+
+    @app.post("/crashed/{name}/clear")
+    async def clear(name: str):
+        CLEARED.append(name)
+        return {"ok": True}
 
     async def completions(request: Request):
         body = await request.json()

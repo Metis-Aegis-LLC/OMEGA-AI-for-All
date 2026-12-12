@@ -13,6 +13,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import httpx
 
 from . import config as config_mod
 from . import prompts as P
@@ -40,7 +41,7 @@ def create_app(cfg=None) -> FastAPI:
     @app.middleware("http")
     async def key_check(request: Request, call_next):
         # Optional shared key for when the UI is reachable from other machines on the tailnet.
-        if cfg.access_key and request.url.path.startswith("/api/"):
+        if cfg.access_key and request.url.path.startswith("/api/") and request.url.path not in PUBLIC:
             given = request.headers.get("x-omega-key") or request.query_params.get("key", "")
             if not secrets.compare_digest(given, cfg.access_key):
                 return JSONResponse({"detail": "access key required"}, status_code=401)
@@ -57,6 +58,96 @@ def create_app(cfg=None) -> FastAPI:
         return {"assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
                 "models": cfg.models, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
                 "verify": cfg.search.verify, "access_key": bool(cfg.access_key)}
+
+    @app.get("/api/ping")
+    async def ping(request: Request):
+        """No key needed: tells the page whether OMEGA is up, whether it wants a key, and whether the given one fits."""
+        given = request.headers.get("x-omega-key") or request.query_params.get("key", "")
+        return {"omega": "ok", "key_required": bool(cfg.access_key),
+                "key_ok": not cfg.access_key or (bool(given) and secrets.compare_digest(given, cfg.access_key))}
+
+    swap_root = re.sub(r"/v1/?$", "", cfg.llm.base_url.rstrip("/"))
+
+    async def swap_state() -> dict:
+        """The swapper's model list, plus omega-swap's /running details when it has them."""
+        out: dict = {"url": swap_root}
+        try:
+            out["models"] = await conductor.llm.models()
+            out["ok"] = True
+        except Exception as e:
+            out.update(ok=False, error=_short(e))
+            return out
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as c:
+                r = await c.get(f"{swap_root}/running")
+            run = r.json() if r.status_code == 200 else {}
+        except Exception:
+            run = {}
+        if isinstance(run, dict) and "crashed" in run and "current" in run:
+            out.update(kind="omega-swap", current=run.get("current"), alive=run.get("alive"),
+                       busy=bool(run.get("inflight")), crashed=run.get("crashed") or [],
+                       load_seconds=run.get("load_seconds") or {}, mem_available_mib=run.get("mem_available_mib"),
+                       events=(run.get("events") or [])[-8:])
+        else:
+            out["kind"] = "other"
+        return out
+
+    @app.get("/api/system")
+    async def system():
+        """Every part OMEGA needs, checked now, for the settings page."""
+        swap, hermes = await asyncio.gather(swap_state(), hermes_state())
+        models = []
+        for name, desc in cfg.models.items():
+            m = {"name": name, "description": desc, "chat": name == cfg.llm.chat_model,
+                 "listed": name in swap.get("models", []), "loaded": swap.get("current") == name,
+                 "crashed": name in swap.get("crashed", []), "load_seconds": swap.get("load_seconds", {}).get(name)}
+            models.append(m)
+        s = cfg.search
+        sources = [n for n, on in (("Wikipedia", s.wikipedia), ("Europe PMC", s.europe_pmc), ("arXiv", s.arxiv),
+                                   ("SearXNG", bool(s.searxng_url)), ("Alexandria", bool(s.alexandria_url))) if on]
+        return {"omega": {"ok": True, "assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
+                          "active_run": conductor.active, "key_required": bool(cfg.access_key)},
+                "swapper": swap, "models": models, "hermes": hermes,
+                "search": {"sources": sources, "verify": s.verify}, "checked": time.time()}
+
+    async def hermes_state() -> dict:
+        if not cfg.hermes.enabled:
+            return {"enabled": False, "ok": None}
+        try:
+            await conductor.hermes.models()
+            return {"enabled": True, "ok": True, "model": cfg.hermes.model}
+        except Exception as e:
+            return {"enabled": True, "ok": False, "error": _short(e)}
+
+    def known_model(name: str):
+        if name not in cfg.models:
+            raise HTTPException(404, f"{name} is not one of OMEGA's models")
+
+    @app.post("/api/system/models/{name}/test")
+    async def test_model(name: str):
+        """Loads the model (through the swapper's own pre-flight) and asks for a one-word reply."""
+        known_model(name)
+        if conductor.active:
+            raise HTTPException(409, "a plan is running; test the models after it finishes")
+        t0 = time.monotonic()
+        try:
+            reply = await conductor.llm.complete(name, [{"role": "user", "content": "Reply with the single word OK."}],
+                                                 max_tokens=800)
+        except Exception as e:
+            return {"ok": False, "seconds": round(time.monotonic() - t0, 1), "error": _short(e, 400)}
+        return {"ok": bool(reply), "seconds": round(time.monotonic() - t0, 1), "reply": reply[:120]}
+
+    @app.post("/api/system/models/{name}/clear")
+    async def clear_crash(name: str):
+        """A person pressed "Allow loading again": clear omega-swap's crash marker. Nothing is loaded here."""
+        known_model(name)
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as c:
+                r = await c.post(f"{swap_root}/crashed/{name}/clear")
+            r.raise_for_status()
+        except Exception as e:
+            raise HTTPException(502, f"the swapper didn't clear it: {_short(e)}")
+        return {"ok": True}
 
     @app.get("/api/health")
     async def health():
@@ -122,7 +213,7 @@ def create_app(cfg=None) -> FastAPI:
                             yield sse({"type": "figure_error", "text": res.error})
                 yield sse({"type": "done"})
             except Exception as e:
-                yield sse({"type": "error", "text": str(e)})
+                yield sse({"type": "error", "text": _part_error(e, "the model swapper")})
 
         return StreamingResponse(gen(), media_type="text/event-stream")
 
@@ -142,7 +233,7 @@ def create_app(cfg=None) -> FastAPI:
         except Busy as b:
             raise HTTPException(409, f"locked: run {b} is in progress")
         except Exception as e:
-            raise HTTPException(422, f"couldn't make a plan: {e}")
+            raise HTTPException(422, f"couldn't make a plan: {_part_error(e, 'the model swapper')}")
 
     @app.get("/api/runs")
     async def runs():
@@ -226,6 +317,24 @@ def create_app(cfg=None) -> FastAPI:
         return StreamingResponse(gen(), media_type="text/event-stream")
 
     return app
+
+
+PUBLIC = {"/api/ping"}
+
+
+def _short(e: Exception, n: int = 200) -> str:
+    """A readable one-line reason: httpx timeouts have an empty message, so name the exception then."""
+    msg = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+    if isinstance(e, httpx.ConnectError):
+        msg = "not answering (connection refused)"
+    return msg[:n]
+
+
+def _part_error(e: Exception, part: str) -> str:
+    """Names the part that didn't answer, so the page can say which one to start."""
+    if isinstance(e, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return f"{part} is not answering (connection refused)"
+    return _short(e, 500)
 
 
 class RedactKey(logging.Filter):

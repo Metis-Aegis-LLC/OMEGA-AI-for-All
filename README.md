@@ -53,7 +53,12 @@ cp scripts/llama-swap.example.yaml llama-swap.yaml   # fill in your model paths
 Nothing starts at boot and nothing restarts itself: if a model or OMEGA crashes it stays down until
 you start it again, and an unfinished run resumes at its first unfinished step.
 
-Then open http://127.0.0.1:8765. Tests: `.venv/bin/python -m pytest -q` (they use a fake model server,
+Then open http://127.0.0.1:8765. The gear button opens **Settings**: the access key (if
+`config.yaml` sets one), a **system check** of every part OMEGA needs (the OMEGA server, the swapper,
+free memory, each model, Hermes, web search) with a fix for anything that's down, a **Test** button per
+model, and **Allow loading again** for a model the swapper switched off after a crash. A dot on the
+gear shows the last check: green, amber or red. Errors in the chat say what went wrong in plain words
+and carry a button to the setting or check that fixes them. Tests: `.venv/bin/python -m pytest -q` (they use a fake model server,
 no GPU or network needed).
 
 ## How it's put together
