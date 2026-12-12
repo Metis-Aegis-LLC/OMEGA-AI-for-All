@@ -186,3 +186,9 @@ def test_upload_reads_text_and_refuses_binary(client):
     r = client.post("/api/upload", files={"file": ("notes.md", b"# hi", "text/markdown")}).json()
     assert r["text"] == "# hi"
     assert client.post("/api/upload", files={"file": ("x.bin", bytes([0xff, 0xfe, 0x00, 0x81]), "application/octet-stream")}).status_code == 415
+
+
+def test_unload_button_asks_the_swapper(client):
+    fake_llm.CLEARED.clear()
+    r = client.post("/api/system/unload")
+    assert r.status_code == 200 and fake_llm.CLEARED == ["(unload)"]

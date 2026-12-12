@@ -125,6 +125,11 @@ def make_app() -> FastAPI:
         CLEARED.append(name)
         return {"ok": True}
 
+    @app.post("/unload")
+    async def unload():
+        CLEARED.append("(unload)")
+        return {"ok": True}
+
     async def completions(request: Request):
         body = await request.json()
         path = request.url.path

@@ -54,7 +54,8 @@ class Retriever:
         stamp = time.time()
         for it in items:
             it.setdefault("retrieved_at", stamp)
-        key.write_text(json.dumps({"retrieved_at": stamp, "items": items}))
+        if items:  # an empty answer may be a passing hiccup: don't remember it
+            key.write_text(json.dumps({"retrieved_at": stamp, "items": items}))
         return items
 
     # ---- public --------------------------------------------------------------------------

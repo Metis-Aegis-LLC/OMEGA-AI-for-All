@@ -1,8 +1,9 @@
 # OMEGA
 
-A research workbench for one small machine. You talk with a chat model, search with every claim
-cited and checked, and when the talk turns into a job, OMEGA makes a plan and runs it one model at
-a time, then the chat model comes back and tells you what happened.
+One interface for the models on one small machine. Chat with pictures and files, hand jobs to an
+agent, search with every claim cited and checked, learn with Pŷr's cited lessons and recall quizzes,
+talk out loud, compare models blind, and keep notes and tasks. When the talk turns into a job, OMEGA
+makes a plan and runs it one model at a time, then the chat model comes back and tells you what happened.
 
 It's built on one idea from a jumping spider: a small brain can do a lot if it takes its time,
 looks at one thing at a time and checks before it jumps. OMEGA accepts slower runs in exchange for
@@ -13,8 +14,12 @@ Made by [Metis Aegis](https://github.com/Metis-Aegis-LLC). It looks and verifies
 
 ## What it does
 
-- **Chat** with your local model. It can draw graphs and diagrams by writing matplotlib code that
-  OMEGA runs and shows.
+- **Chat** with your local models: pick the model and how hard it thinks, attach pictures (to a model
+  that can see) and text, code or PDF files, dictate, and press **Hear it** on any reply. It can draw
+  graphs and diagrams by writing matplotlib code that OMEGA runs and shows. Chats are saved on the
+  node and listed in the sidebar.
+- **Agent** mode hands the message to Hermes Agent, which can use its tools (files, a shell, the web);
+  each tool step shows as it happens.
 - **Search** answers only from sources OMEGA retrieves itself (Wikipedia, journal abstracts from
   Europe PMC, arXiv preprints, optionally your own SearXNG and a local library). Every sentence carries
   a citation, every citation is checked, and every answer ends with a speculation rating.
@@ -22,7 +27,29 @@ Made by [Metis Aegis](https://github.com/Metis-Aegis-LLC). It looks and verifies
   each step runs on its own model, on Hermes Agent, as a figure or as a search. A ticker shows what's
   happening. At the end the chat model is reloaded and writes a readout that checks the result
   against the plan's "done when" list.
+- **Learn**: Pŷr's lessons. OMEGA finds sources first and teaches only from them, at the level you
+  pick. You check every cited claim against its passage yourself; after a cooldown (three hours by
+  default) a five-question recall quiz opens with the lesson hidden. Four right passes; a failed quiz
+  brings a re-teach from a new angle, a pass with misses asks for corrections, and the end is a seed of
+  targets to test yourself on later. Pictures come from the cited Wikipedia articles (freely licensed,
+  with credits), and charts are drawn only from cited numbers, each checked against its passage.
+  **Language lessons** add Wiktionary and Tatoeba as sources and a **Say it** card: hear each phrase
+  (slower each time), say it, and see which words were heard. XP, levels and badges reward finishing
+  checks and quizzes, never a particular answer.
+- **Talk**: hands-free voice calls in Hermēneus's style. Each character sheet has a model, a system
+  prompt, a voice, a speed, a colour and a memory; replies are spoken sentence by sentence as they
+  stream, and a tap stops them.
+- **Compare**: one prompt to two or three models, answers shown blind and shuffled; pick the better one
+  to reveal the names and grow the tally.
+- **Notes & tasks**: Markdown notes with AI help (tidy, summarise, continue, find to-dos) and a task
+  list with due dates.
+- **Tools**: a scientific calculator and the periodic table (IUPAC 2024 atomic weights), from Pŷr.
 
+Speech runs on the node with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Supertonic 3 speaks
+31 languages and Omnilingual ASR listens. Download both from Settings (about 500 MB in all). Audio is
+turned into text on the node and never saved. Browsers only allow the microphone on https or on the
+machine itself, so to talk from another device set `tls_cert` and `tls_key` in `config.yaml`
+(hearing works everywhere).
 ## The six ingestion rules
 
 Every source and claim goes through these, adapted from Hank Green's six anchors:
@@ -56,7 +83,9 @@ you start it again, and an unfinished run resumes at its first unfinished step.
 Then open http://127.0.0.1:8765. The gear button opens **Settings**: the access key (if
 `config.yaml` sets one), a **system check** of every part OMEGA needs (the OMEGA server, the swapper,
 free memory, each model, Hermes, web search) with a fix for anything that's down, a **Test** button per
-model, and **Allow loading again** for a model the swapper switched off after a crash. A dot on the
+model, **Allow loading again** for a model the swapper switched off after a crash, and **Free the
+memory** to unload the loaded model. Settings also hold the voice, the lesson level and cooldown, and
+the theme. A dot on the
 gear shows the last check: green, amber or red. Errors in the chat say what went wrong in plain words
 and carry a button to the setting or check that fixes them. Tests: `.venv/bin/python -m pytest -q` (they use a fake model server,
 no GPU or network needed).
@@ -71,7 +100,11 @@ no GPU or network needed).
 | `omega/swap.py` | Optional built-in swapper: one model at a time, memory pre-flight, crashed models stay down |
 | `omega/figures.py` | Runs figure code in a separate process with time and memory limits |
 | `omega/pyr/` | Pŷr's search: retrieval, citation parsing, checks, the six rules |
-| `web/` | The UI: cosmic cream and ember night, no build step |
+| `omega/learn.py` | Pŷr's lessons: sources, the lesson, quiz, grading, re-teach, seed, charts, XP and badges |
+| `omega/speech.py` | Speaking and listening on the node (sherpa-onnx), loaded on first use, unloaded when idle |
+| `omega/api.py` | Sessions, uploads, lessons, speech, sheets and calls, compare, notes, tasks, preferences |
+| `omega/store.py` | One JSON file per saved thing, under the data folder |
+| `web/` | The UI: cosmic cream and ember night, no build step (`web/js/` holds one file per view) |
 
 Each run is a folder: `spec.md`, `plan.json`, `run.log` and `out/`. Delete a folder to forget a run.
 
@@ -81,7 +114,8 @@ attacks, so only use models you load yourself.
 ## Privacy
 
 `config.yaml` and `llama-swap.yaml` hold your addresses, keys and model names and are never committed.
-OMEGA sends search queries to Wikipedia, Europe PMC and arXiv (and your SearXNG if set); nothing else
-leaves the machine.
+OMEGA sends search queries to Wikipedia, Europe PMC and arXiv (and your SearXNG if set), lesson lookups
+to Wiktionary, Tatoeba and Wikimedia Commons, and downloads the speech models from GitHub when you ask;
+nothing else leaves the machine. Chats, lessons, notes, tasks and sheets are JSON files in the data folder.
 
 Fonts: Fraunces and DM Sans, under the SIL Open Font License (see `docs/licenses`).

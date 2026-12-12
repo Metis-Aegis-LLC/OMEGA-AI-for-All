@@ -52,6 +52,9 @@ class Config:
     host: str = "127.0.0.1"
     port: int = 8765
     access_key: str = ""
+    # Optional HTTPS: browsers only allow the microphone (Say it, Talk, dictation) on a secure page.
+    tls_cert: str = ""
+    tls_key: str = ""
     data_dir: str = "~/.local/share/omega"
     step_retries: int = 1
     # How much of an earlier step's output a later step sees inline. Longer outputs are cut, and the

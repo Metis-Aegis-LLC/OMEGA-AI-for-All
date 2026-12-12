@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import secrets
 import time
@@ -152,6 +153,19 @@ def create_app(cfg=None) -> FastAPI:
             r.raise_for_status()
         except Exception as e:
             raise HTTPException(502, f"the swapper didn't clear it: {_short(e)}")
+        return {"ok": True}
+
+    @app.post("/api/system/unload")
+    async def unload_model():
+        """A person pressed "Free the memory": ask omega-swap to unload whatever is loaded. Nothing restarts."""
+        if conductor.active:
+            raise HTTPException(409, "a plan is running; unload after it finishes")
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as c:
+                r = await c.post(f"{swap_root}/unload")
+            r.raise_for_status()
+        except Exception as e:
+            raise HTTPException(502, f"the swapper didn't unload: {_short(e)}")
         return {"ok": True}
 
     @app.get("/api/health")
@@ -409,7 +423,10 @@ def main():
     import uvicorn
     cfg = config_mod.load()
     logging.getLogger("uvicorn.access").addFilter(RedactKey())
-    uvicorn.run(create_app(cfg), host=cfg.host, port=int(cfg.port))
+    tls = {}
+    if cfg.tls_cert and cfg.tls_key:
+        tls = {"ssl_certfile": os.path.expanduser(cfg.tls_cert), "ssl_keyfile": os.path.expanduser(cfg.tls_key)}
+    uvicorn.run(create_app(cfg), host=cfg.host, port=int(cfg.port), **tls)
 
 
 if __name__ == "__main__":

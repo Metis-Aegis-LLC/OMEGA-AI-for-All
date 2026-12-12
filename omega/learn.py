@@ -442,6 +442,20 @@ def wikimedia_images(data: dict) -> list[dict]:
     return out
 
 
+def lookup_terms(queries: list[str], pair, limit: int = 10) -> list[str]:
+    """Wiktionary and Tatoeba match short terms, not search phrases: take the model's queries when they are short
+    (one or two words) and the single content words of longer ones, without the language's own name."""
+    names = {x.lower() for lang in pair for x in lang[:2]} | {"español", "spanish", "français", "deutsch", "italiano",
+                                                               "português", "language", "idioma", "langue", "sprache"}
+    out = []
+    for q in queries:
+        words = [w for w in re.findall(r"[^\W\d_]+", q.lower()) if w not in names]
+        if 1 <= len(words) <= 2:
+            out.append(" ".join(words))
+        out += [w for w in words if len(w) >= 4]
+    return list(dict.fromkeys(out))[:limit]
+
+
 class LessonSources(Retriever):
     """The search retriever plus Wiktionary and Tatoeba for language lessons, and article pictures."""
 
@@ -449,14 +463,26 @@ class LessonSources(Retriever):
         if not pair:
             return await self.retrieve(topic, queries)
         keywords = list(dict.fromkeys(tu.stem(w) for w in tu.content_words(topic + " " + " ".join(queries))))
+        terms = lookup_terms(queries, pair)
         async with httpx.AsyncClient(timeout=httpx.Timeout(20.0), headers={"User-Agent": UA}, follow_redirects=True) as http:
             jobs = []
-            for q in queries:
+            for q in terms:
                 jobs.append(self._try(f"Wiktionary for \"{q}\"", self._wiktionary(http, q, pair)))
                 jobs.append(self._try(f"Tatoeba for \"{q}\"", self._tatoeba(http, q, pair)))
-                if self.cfg.wikipedia:
+            if self.cfg.wikipedia:  # background reading, searched in the student's words
+                for q in dict.fromkeys([topic] + queries[:2]):
                     jobs.append(self._try(f"Wikipedia for \"{q}\"", self._wikipedia(http, q)))
             results = await asyncio.gather(*jobs)
+        # Dictionary entries and sentences found under several terms count once.
+        seen, deduped = set(), []
+        for r in results:
+            keep = []
+            for f in r:
+                k = (f["kind"], f.get("title"), f["text"][:120])
+                if k not in seen:
+                    seen.add(k); keep.append(f)
+            deduped.append(keep)
+        results = deduped
         lang_items = [f for r in results for f in r if f["kind"] in ("dictionary", "example")]
         other = [f for r in results for f in r if f["kind"] not in ("dictionary", "example")]
         # Language passages are always eligible (their words are the target language, not the topic's).
@@ -649,7 +675,8 @@ class Teacher:
         topic, pair = lesson["topic"], language_pair(lesson.get("language"))
         await progress("Writing search queries")
         q_user = sp.query_user(topic) + (f"\n\nThis is a language lesson: the student is learning {pair[0][0]}. Write the "
-                                         f"queries as short {pair[0][0]} words or phrases to look up." if pair else "")
+                                         f"queries as {pair[0][0]} dictionary words or very short everyday phrases (one or two words each, "
+                                         f"no language names), the vocabulary the lesson needs." if pair else "")
         queries = sp.parse_queries(await self.ask(sp.QUERY_SYSTEM, q_user, 0.2), topic)
         await progress("Searching: " + "; ".join(queries))
         src = LessonSources(self.cfg, self.cache)
@@ -660,7 +687,8 @@ class Teacher:
         if len(passages) < 3:
             lesson.update(status="no_sources", text="", title=topic[:60],
                           error=f"Only {len(passages)} relevant passage(s) found, and a lesson needs at least 3 so every "
-                                "claim can be checked. Try wording the topic the way an encyclopedia would.")
+                                "claim can be checked. " + ("Try a simpler situation or a few key words, like “at the café”."
+                                                           if pair else "Try wording the topic the way an encyclopedia would."))
             return lesson
         await progress(f"Kept {len(passages)} passages · writing the lesson")
         sys_prompt = system(LESSON_SYSTEM, lesson, "lesson")
