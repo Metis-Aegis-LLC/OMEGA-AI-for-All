@@ -42,6 +42,27 @@ plt.savefig("figure.png", dpi=80, bbox_inches="tight")
 ```
 Period grows with the square root of length."""
 
+LESSON = """## Your prior
+No guess was given; this lesson covers the pendulum's period.
+## Lesson
+The period of a simple pendulum depends on its length and the local strength of gravity. [S1]
+A pendulum about 1 metre long has a period of about 2 seconds. [S1]
+That means doubling the length does not double the period. [no source]
+```chart
+type: bar
+title: Period by length
+unit: s
+- 1 metre: 2 [S1]
+- 4 metres: 4 [S1]
+```
+## Check it yourself
+- S1 states the 2-second figure.
+## Say it
+- el péndulo — the pendulum [S1]
+- dos segundos — two seconds [S1]
+
+Speculation: settled — the passage gives the period."""
+
 SEARCH = ("A simple pendulum's period depends on its length and gravity. [S1] "
           "For small swings the period is about 2 seconds for a 1 metre pendulum. [S1] "
           "This is my own rounding of the numbers. [no source]\n\n"
@@ -53,6 +74,21 @@ def reply_for(model: str, messages: list[dict], path: str) -> str:
     user = messages[-1]["content"]
     if path.startswith("/hermes"):
         return "Wrote notes.md with the formula."
+    if "LESSON SHAPE" in system:
+        return LESSON
+    if system.startswith("You write recall quizzes"):
+        return "\n".join(f"Q{i}: Question {i} about the pendulum? [S1]" for i in range(1, 6))
+    if system.startswith("You are a fair, strict examiner"):
+        lines = [l for l in user.splitlines() if l.startswith("Student's")]
+        return "\n".join(f"G{i}: {'INCORRECT' if 'wrong' in l else 'CORRECT'} — feedback {i} [S1]" for i, l in enumerate(lines, 1))
+    if system.startswith("You are the Reality Tutor. The student failed"):
+        return "Think of it this way: a longer string swings slower. [S1]"
+    if system.startswith("You write a lesson seed"):
+        return "TARGET: the length a 2-second pendulum has\nTARGET: what sets the period\nTARGET: why mass drops out\nANALOGY: a playground swing"
+    if system.startswith("You name lessons"):
+        return "Pendulum periods"
+    if system.startswith("Tidy this note"):
+        return "# Tidy\n- tidied"
     if system.startswith("You write search queries"):
         return "pendulum period\nsimple pendulum formula"
     if "You turn a conversation into a plan" in system:

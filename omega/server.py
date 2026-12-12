@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 
+from . import api as api_mod
 from . import config as config_mod
 from . import prompts as P
 from .conductor import Busy, Conductor
@@ -33,7 +34,10 @@ def create_app(cfg=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app):
         conductor.resume_unfinished()
+        tasks = [asyncio.create_task(job()) for job in getattr(app.state, "background", [])]
         yield
+        for t in tasks:
+            t.cancel()
 
     app = FastAPI(title="OMEGA", lifespan=lifespan)
     app.state.cfg, app.state.conductor = cfg, conductor
@@ -57,7 +61,8 @@ def create_app(cfg=None) -> FastAPI:
     async def state():
         return {"assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
                 "models": cfg.models, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
-                "verify": cfg.search.verify, "access_key": bool(cfg.access_key)}
+                "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models,
+                "version": "0.2"}
 
     @app.get("/api/ping")
     async def ping(request: Request):
@@ -173,13 +178,17 @@ def create_app(cfg=None) -> FastAPI:
     async def chat(body: dict):
         if conductor.active:
             raise HTTPException(409, f"locked: run {conductor.active} is in progress")
-        messages = [m for m in body.get("messages", []) if m.get("role") in ("user", "assistant")][-40:]
         mode = body.get("mode", "chat")
+        model = body.get("model") if body.get("model") in cfg.models else cfg.llm.chat_model
+        sees = model in cfg.vision_models and mode == "chat"
+        messages = [build_message(m, sees) for m in body.get("messages", []) if m.get("role") in ("user", "assistant")][-40:]
+        params = api_mod.thinking_params(cfg, model, body.get("thinking", "on"))
+        system_extra = (body.get("system") or "").strip()[:8000]
 
         async def gen():
             try:
                 if mode == "search":
-                    question = messages[-1]["content"]
+                    question = plain_text(messages[-1]["content"])
                     queue: asyncio.Queue = asyncio.Queue()
 
                     async def progress(msg: str):
@@ -193,10 +202,26 @@ def create_app(cfg=None) -> FastAPI:
                         except asyncio.TimeoutError:
                             yield ": keepalive\n\n"
                     yield sse({"type": "search", "result": task.result()})
-                else:
-                    system = {"role": "system", "content": P.chat_system(cfg.assistant_name, cfg.models)}
+                elif mode == "agent":
+                    if not cfg.hermes.enabled:
+                        raise RuntimeError("Hermes Agent is turned off in config.yaml")
                     text = []
-                    async for ch in conductor.llm.stream(cfg.llm.chat_model, [system] + messages):
+                    flat = [{"role": m["role"], "content": plain_text(m["content"])} for m in messages]
+                    async for ch in conductor.hermes.stream(cfg.hermes.model, flat):
+                        if ch.kind == "text":
+                            text.append(ch.text)
+                            yield sse({"type": "text", "text": ch.text})
+                        elif ch.kind == "thinking":
+                            yield sse({"type": "thinking", "text": ch.text})
+                        elif ch.kind == "event":
+                            yield sse({"type": "tool", "text": tool_line(ch)})
+                else:
+                    sys_text = P.chat_system(cfg.assistant_name, cfg.models)
+                    if system_extra:
+                        sys_text = system_extra + "\n\n---\n\n" + sys_text
+                    system = {"role": "system", "content": sys_text}
+                    text = []
+                    async for ch in conductor.llm.stream(model, [system] + messages, **params):
                         if ch.kind in ("text", "thinking"):
                             if ch.kind == "text":
                                 text.append(ch.text)
@@ -211,11 +236,13 @@ def create_app(cfg=None) -> FastAPI:
                             yield sse({"type": "figure", "url": f"/api/figures/{name}"})
                         else:
                             yield sse({"type": "figure_error", "text": res.error})
-                yield sse({"type": "done"})
+                yield sse({"type": "done", "model": "hermes" if mode == "agent" else model})
             except Exception as e:
-                yield sse({"type": "error", "text": _part_error(e, "the model swapper")})
+                yield sse({"type": "error", "text": _part_error(e, "Hermes Agent" if mode == "agent" else "the model swapper")})
 
         return StreamingResponse(gen(), media_type="text/event-stream")
+
+    api_mod.setup(app, cfg, conductor, cfg.data)
 
     @app.get("/api/figures/{name}")
     async def figure(name: str):
@@ -320,6 +347,37 @@ def create_app(cfg=None) -> FastAPI:
 
 
 PUBLIC = {"/api/ping"}
+
+
+def build_message(m: dict, sees: bool) -> dict:
+    """A chat message for the model: attached files inlined as text, pictures as image parts when it can see."""
+    text = str(m.get("content") or "")
+    for f in (m.get("files") or [])[:8]:
+        text += f"\n\n[Attached file: {str(f.get('name', 'file'))[:120]}]\n```\n{str(f.get('text', ''))[:60_000]}\n```"
+    images = [u for u in (m.get("images") or []) if isinstance(u, str) and u.startswith("data:image/")][:4]
+    if m.get("role") == "user" and images:
+        if sees:
+            return {"role": "user", "content": [{"type": "text", "text": text or "(picture)"}] +
+                    [{"type": "image_url", "image_url": {"url": u}} for u in images]}
+        text += f"\n\n({len(images)} picture{'s' if len(images) > 1 else ''} attached, but this model can't see pictures.)"
+    return {"role": m["role"], "content": text}
+
+
+def plain_text(content) -> str:
+    if isinstance(content, list):
+        return " ".join(p.get("text", "") for p in content if p.get("type") == "text")
+    return str(content)
+
+
+def tool_line(ch) -> str:
+    """Hermes tool progress as one readable line."""
+    try:
+        d = json.loads(ch.text)
+    except (ValueError, TypeError):
+        return str(ch.text)[:200]
+    tool = d.get("tool") or d.get("name") or ch.event
+    preview = d.get("preview") or d.get("label") or d.get("status") or ""
+    return f"{tool}: {preview}"[:200] if preview else str(tool)[:200]
 
 
 def _short(e: Exception, n: int = 200) -> str:

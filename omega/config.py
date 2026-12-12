@@ -64,6 +64,11 @@ class Config:
     hermes: Hermes = field(default_factory=Hermes)
     search: Search = field(default_factory=Search)
     figures: Figures = field(default_factory=Figures)
+    # Models that can see images (llama-server with --mmproj).
+    vision_models: list[str] = field(default_factory=lambda: ["chat"])
+    # Per-model request fields for thinking off / low / on. "default" applies to models not listed.
+    # llama.cpp's Qwen templates take a top-level reasoning_effort; Gemma ignores it.
+    thinking: dict = field(default_factory=dict)
 
     @property
     def data(self) -> Path:
