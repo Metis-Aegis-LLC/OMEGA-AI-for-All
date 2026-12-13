@@ -6,6 +6,7 @@ name: package
 on:
   workflow_dispatch:
   push:
+    branches: ["**"]   # with paths below; a tag push ignores paths, so every v* tag builds
     tags: ["v*"]
     paths: ["packaging/**", ".github/workflows/package.yml", "omega/launch.py", "omega/train/**", "install.sh", "install.ps1"]
 
