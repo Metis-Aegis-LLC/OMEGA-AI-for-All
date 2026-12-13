@@ -25,6 +25,9 @@ state = get("/api/setup")
 print("machine:", state["machine"]["os_pretty"], state["machine"]["total_gib"], "GB")
 st = get("/api/state")
 assert st["launched"] is True, st
+t = get("/api/train", timeout=120)
+assert t["runners"] and t["example_data"], "the Training tab's scripts or example data are missing from the bundle"
+print("training: found", t["hardware"]["kind"], "·", t["recommend"]["why"][:80])
 print("opened into the wizard; quitting")
 get("/api/quit", b"{}")
 try:

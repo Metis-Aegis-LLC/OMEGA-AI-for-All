@@ -17,6 +17,10 @@ sd-server) answers /v1/images/generations. It adds three rules that matter on a 
 
 Run:  python -m omega.swap --config llama-swap.yaml --listen 127.0.0.1:8080
 
+Models trained in Omega's Training tab are kept in a second file next to the config, <name>.trained.yaml
+(same format), which omega-swap reads too; POST /reload re-reads both without unloading anything. While a
+training run is going (a process started with --omega-train-job), no model is loaded next to it.
+
 Supported llama-swap keys: healthCheckTimeout, models.<name>.cmd (with ${PORT}), .env, .checkEndpoint,
 .aliases. Ignored: ttl, groups, hooks and the rest. Extra keys: models.<name>.minFreeMiB, and top-level
 memoryGuardMiB and inferencePattern (a regex for other inference processes, see INFERENCE_PATTERN).
@@ -73,6 +77,20 @@ def other_inference(pattern: str, own_pids: set[int]) -> list[str]:
     return found
 
 
+def training_runs(own_pids: set[int]) -> list[str]:
+    """Omega training jobs that are running (their driver carries --omega-train-job)."""
+    found = []
+    for proc in psutil.process_iter(["pid", "cmdline"]):
+        args = proc.info.get("cmdline") or []
+        if proc.info["pid"] not in own_pids and "--omega-train-job" in args:
+            found.append(f"{proc.info['pid']} {args[-1]}")
+    return found
+
+
+def trained_path(config_path: Path) -> Path:
+    return config_path.with_name(config_path.stem + ".trained.yaml")
+
+
 def split_command(cmd: str) -> list[str]:
     """A cmd string from llama-swap.yaml as arguments. Windows paths keep their backslashes."""
     if os.name != "nt":
@@ -110,17 +128,9 @@ class SwapError(Exception):
 
 class Swapper:
     def __init__(self, config_path: Path, state_dir: Path):
-        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-        self.health_timeout = float(raw.get("healthCheckTimeout", 120))
-        self.pattern = raw.get("inferencePattern") or INFERENCE_PATTERN
-        self.guard_mib = int(raw.get("memoryGuardMiB", 1536))
+        self.config_path = config_path
         self.guard_interval = 1.0
-        self.models: dict[str, dict] = {}
-        self.aliases: dict[str, str] = {}
-        for name, m in (raw.get("models") or {}).items():
-            self.models[name] = m
-            for a in m.get("aliases") or []:
-                self.aliases[a] = name
+        self.read_config()
         self.state = state_dir
         self.state.mkdir(parents=True, exist_ok=True)
         self.log_dir = self.state / "logs"
@@ -136,6 +146,23 @@ class Swapper:
         self.idle = asyncio.Event()
         self.idle.set()
         self.events: list[str] = []
+
+    def read_config(self) -> None:
+        """The config, plus the trained models file beside it (models trained in Omega)."""
+        raw = yaml.safe_load(self.config_path.read_text(encoding="utf-8")) or {}
+        self.health_timeout = float(raw.get("healthCheckTimeout", 120))
+        self.pattern = raw.get("inferencePattern") or INFERENCE_PATTERN
+        self.guard_mib = int(raw.get("memoryGuardMiB", 1536))
+        models = dict(raw.get("models") or {})
+        tp = trained_path(self.config_path)
+        if tp.exists():
+            extra = (yaml.safe_load(tp.read_text(encoding="utf-8")) or {}).get("models") or {}
+            models.update({k: v for k, v in extra.items() if k not in models})
+        self.models, self.aliases = {}, {}
+        for name, m in models.items():
+            self.models[name] = m
+            for a in m.get("aliases") or []:
+                self.aliases[a] = name
 
     # ---- bookkeeping -------------------------------------------------------------------
 
@@ -199,6 +226,9 @@ class Swapper:
         if self.marker(name).exists():
             raise SwapError(503, f"{name} crashed earlier and stays down until a person clears it "
                                  f"({self.marker(name)}): {self.marker(name).read_text(encoding="utf-8").strip()}")
+        training = training_runs(set())
+        if training:
+            raise SwapError(409, "a training run is using the memory; models load again when it ends: " + "; ".join(training))
         others = other_inference(self.pattern, set())
         if others:
             raise SwapError(503, "pre-flight: another inference server is running, stop it first: " + "; ".join(others))
@@ -316,6 +346,17 @@ def create_app(sw: Swapper) -> FastAPI:
             await sw.idle.wait()
             await sw.unload("asked")
         return {"ok": True}
+
+    @app.post("/reload")
+    async def reload():
+        """Re-read the config and the trained models file. The loaded model stays loaded."""
+        async with sw.lock:
+            try:
+                sw.read_config()
+            except (OSError, yaml.YAMLError) as e:
+                raise HTTPException(422, f"couldn't read the config: {e}")
+        sw.note(f"config re-read; models: {', '.join(sw.models)}")
+        return {"ok": True, "models": list(sw.models)}
 
     @app.post("/crashed/{name}/clear")
     async def clear(name: str):

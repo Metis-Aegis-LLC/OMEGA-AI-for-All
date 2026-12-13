@@ -227,6 +227,12 @@ def run_part(part: str, args: list[str]) -> int:
     if part == "server":
         from .server import main as server_main
         server_main()
+    elif part == "train-spawn":
+        from .train.jobs import spawn
+        return spawn(args)
+    elif part == "train-driver":
+        from .train.driver import main as driver_main
+        return driver_main(args)
     elif part == "swap":
         from .swap import main as swap_main
         sys.argv = ["omega-swap", *args]

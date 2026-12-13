@@ -85,6 +85,19 @@ class Config:
         out = {self.image_model: (self.image_models or {}).get(self.image_model, "")} if self.image_model else {}
         out.update({k: str(v or "") for k, v in (self.image_models or {}).items() if k != self.image_model})
         return out
+    # omega-swap's llama-swap.yaml (models trained in Omega are added beside it, in llama-swap.trained.yaml).
+    # Empty: the data folder's llama-swap.yaml, else the one beside the code, like the launcher.
+    swap_config: str = ""
+    # The llama-server binary that runs trained GGUFs. Empty: the one the swapper's models use, else one found.
+    llama_server: str = ""
+
+    def swap_config_path(self) -> Path | None:
+        if self.swap_config:
+            return Path(self.swap_config).expanduser()
+        for p in (self.data / "llama-swap.yaml", ROOT / "llama-swap.yaml"):
+            if p.exists():
+                return p
+        return None
     # Per-model request fields for thinking off / low / on. "default" applies to models not listed.
     # llama.cpp's Qwen templates take a top-level reasoning_effort; Gemma ignores it.
     thinking: dict = field(default_factory=dict)

@@ -11,7 +11,7 @@ finish-args:
   - --share=ipc
   - --socket=fallback-x11
   - --socket=wayland
-  - --device=dri             # the GPU, for the model server (Vulkan)
+  - --device=all             # the GPU: Vulkan for the model server (dri), and ROCm training needs /dev/kfd too
   - --filesystem=home        # trusted folders for Hermes, and the folder picker, see real paths
   - --talk-name=org.kde.StatusNotifierWatcher   # the tray icon
 modules:
@@ -28,7 +28,7 @@ modules:
     buildsystem: simple
     build-commands:
       - mkdir -p /app/share/omega-lab
-      - cp -r omega web LICENSE config.example.yaml docs /app/share/omega-lab/
+      - cp -r omega web LICENSE config.example.yaml docs examples /app/share/omega-lab/
       - install -Dm755 packaging/flatpak/omega-lab.sh /app/bin/omega-lab
       - install -Dm644 packaging/linux/org.metisaegis.OmegaLab.desktop /app/share/applications/org.metisaegis.OmegaLab.desktop
       - install -Dm644 web/icons/icon-512.png /app/share/icons/hicolor/512x512/apps/org.metisaegis.OmegaLab.png

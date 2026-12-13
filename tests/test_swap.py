@@ -11,13 +11,14 @@ from omega import swap
 FAKE = Path(__file__).with_name("fake_model_proc.py")
 
 
-def make(tmp_path, models, monkeypatch, others=()):
+def make(tmp_path, models, monkeypatch, others=(), training=()):
     cfg = {"healthCheckTimeout": 20, "models": {
         n: dict({"cmd": f"{sys.executable} {FAKE} ${{PORT}} {n} {m.get('crash', 0)}"},
                 **{k: v for k, v in m.items() if k != "crash"}) for n, m in models.items()}}
     p = tmp_path / "llama-swap.yaml"
     p.write_text(yaml.safe_dump(cfg, sort_keys=False))
     monkeypatch.setattr(swap, "other_inference", lambda pattern, own: list(others))
+    monkeypatch.setattr(swap, "training_runs", lambda own: list(training))  # not this machine's real runs
     sw = swap.Swapper(p, tmp_path / "state")
     return sw, TestClient(swap.create_app(sw))
 
@@ -123,3 +124,17 @@ def test_cross_platform_helpers(monkeypatch):
     assert swap.split_command('"C:\\Users\\A B\\llama-server.exe" -m "C:\\m\\x.gguf" --port 5') == \
         ["C:\\Users\\A B\\llama-server.exe", "-m", "C:\\m\\x.gguf", "--port", "5"]
     assert swap.mem_available_mib() > 0
+
+
+def test_no_model_loads_while_training_and_trained_models_join_on_reload(tmp_path, monkeypatch):
+    sw, c = make(tmp_path, {"chat": {}}, monkeypatch, training=["4242 /data/train/runs/x"])
+    with c:
+        r = ask(c, "chat")
+        assert r.status_code == 409 and "training run" in r.text
+        assert c.get("/running").json()["current"] is None
+        monkeypatch.setattr(swap, "training_runs", lambda own: [])
+        swap.trained_path(tmp_path / "llama-swap.yaml").write_text(yaml.safe_dump({"models": {"mine": {
+            "cmd": f"{sys.executable} {FAKE} ${{PORT}} mine 0"}}}))
+        assert c.post("/reload").status_code == 200
+        assert [m["id"] for m in c.get("/v1/models").json()["data"]] == ["chat", "mine"]
+        assert "hello from mine" in ask(c, "mine").text

@@ -1,18 +1,21 @@
 name: package
 
-# Builds the installers and attaches them to this run as artifacts. It does not publish a release:
-# making a GitHub release is a separate, deliberate step.
+# Builds the installers, tests each one and the one-line install scripts, and attaches them to this run.
+# Pushing a tag like v0.4.0 also makes a DRAFT GitHub release with the files and SHA256SUMS.txt: nothing is
+# public until a person reads the draft and presses Publish.
 on:
   workflow_dispatch:
   push:
-    paths: ["packaging/**", ".github/workflows/package.yml", "omega/launch.py"]
+    tags: ["v*"]
+    paths: ["packaging/**", ".github/workflows/package.yml", "omega/launch.py", "omega/train/**", "install.sh", "install.ps1"]
 
 env:
-  OMEGA_VERSION: "0.3.0"
+  OMEGA_VERSION: "0.4.0"
   PYI_COMMON: >-
     --noconfirm --clean --name "Omega Lab" --paths .
     --add-data "web:web" --add-data "LICENSE:." --add-data "docs/licenses:docs/licenses"
-    --add-data "config.example.yaml:." --collect-submodules uvicorn --collect-submodules omega
+    --add-data "config.example.yaml:." --add-data "omega/train/runners:omega/train/runners"
+    --add-data "examples/training:examples/training" --collect-submodules uvicorn --collect-submodules omega
     --collect-all sherpa_onnx --hidden-import pystray
 
 jobs:
@@ -30,11 +33,28 @@ jobs:
         run: python packaging/smoke.py "dist/Omega Lab/Omega Lab.exe"
       - name: Installer
         run: iscc packaging\windows\omega-lab.iss
-      - name: Install it silently, then smoke test the installed app
+      - name: Install it with install.ps1 (from a local mirror, checksum checked), then smoke test the installed app
         shell: pwsh
         run: |
-          Start-Process dist\Omega-Lab-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          $sum = (Get-FileHash -Algorithm SHA256 dist\Omega-Lab-Setup.exe).Hash.ToLower()
+          "$sum  Omega-Lab-Setup.exe" | Out-File -Encoding ascii dist\SHA256SUMS.txt
+          $srv = Start-Process python -ArgumentList '-m','http.server','8765','--directory','dist' -PassThru
+          Start-Sleep 3
+          $env:OMEGA_LAB_BASE_URL = 'http://127.0.0.1:8765'; $env:OMEGA_LAB_NO_START = '1'
+          Get-Content -Raw install.ps1 | Invoke-Expression
+          Stop-Process -Id $srv.Id
           python packaging/smoke.py "$env:LOCALAPPDATA\Programs\Omega Lab\Omega Lab.exe"
+      - name: A wrong checksum stops install.ps1
+        shell: pwsh
+        run: |
+          "0000  Omega-Lab-Setup.exe" | Out-File -Encoding ascii dist\SHA256SUMS.txt
+          $srv = Start-Process python -ArgumentList '-m','http.server','8765','--directory','dist' -PassThru
+          Start-Sleep 3
+          $env:OMEGA_LAB_BASE_URL = 'http://127.0.0.1:8765'; $env:OMEGA_LAB_NO_START = '1'
+          $failed = $false
+          try { Get-Content -Raw install.ps1 | Invoke-Expression } catch { $failed = $true; Write-Host "refused: $_" }
+          Stop-Process -Id $srv.Id
+          if (-not $failed) { throw 'install.ps1 installed a file whose checksum was wrong' }
       - uses: actions/upload-artifact@v4
         with: { name: Omega-Lab-Setup.exe, path: dist/Omega-Lab-Setup.exe }
 
@@ -53,6 +73,15 @@ jobs:
         run: |
           mkdir dmg && cp -R "dist/Omega Lab.app" dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "Omega Lab" -srcfolder dmg -ov -format UDZO "dist/Omega-Lab.dmg"
+      - name: Install it with install.sh (from a local mirror, checksum checked), then smoke test it
+        run: |
+          (cd dist && shasum -a 256 Omega-Lab.dmg > SHA256SUMS.txt)
+          python3 -m http.server 8765 --directory dist & sleep 3
+          OMEGA_LAB_BASE_URL=http://127.0.0.1:8765 sh install.sh
+          APP="$HOME/Applications/Omega Lab.app"; [ -d "$APP" ] || APP="/Applications/Omega Lab.app"
+          python packaging/smoke.py "$APP/Contents/MacOS/Omega Lab"
+          OMEGA_LAB_UNINSTALL=1 sh install.sh
+          [ ! -d "$HOME/Applications/Omega Lab.app" ] && [ ! -d "/Applications/Omega Lab.app" ]
       - uses: actions/upload-artifact@v4
         with: { name: Omega-Lab.dmg, path: dist/Omega-Lab.dmg }
 
@@ -83,6 +112,18 @@ jobs:
       - name: Smoke test the AppImage
         env: { APPIMAGE_EXTRACT_AND_RUN: "1" }
         run: python packaging/smoke.py dist/Omega_Lab-x86_64.AppImage
+      - name: Install it with install.sh (from a local mirror, checksum checked), then smoke test it
+        run: |
+          (cd dist && sha256sum Omega_Lab-x86_64.AppImage > SHA256SUMS.txt)
+          python3 -m http.server 8765 --directory dist & sleep 3
+          OMEGA_LAB_BASE_URL=http://127.0.0.1:8765 sh install.sh
+          test -f ~/.local/share/applications/org.metisaegis.OmegaLab.desktop
+          python packaging/smoke.py ~/.local/bin/omega-lab
+          echo "0000  Omega_Lab-x86_64.AppImage" > dist/SHA256SUMS.txt
+          if OMEGA_LAB_BASE_URL=http://127.0.0.1:8765 sh install.sh; then echo "installed despite a wrong checksum"; exit 1; fi
+          OMEGA_LAB_UNINSTALL=1 sh install.sh
+          test ! -e ~/.local/bin/omega-lab
+          rm dist/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with: { name: Omega_Lab-x86_64.AppImage, path: dist/Omega_Lab-x86_64.AppImage }
 
@@ -98,3 +139,26 @@ jobs:
           bundle: Omega-Lab.flatpak
           manifest-path: packaging/flatpak/org.metisaegis.OmegaLab.yml
           cache-key: flatpak-builder-${{ github.sha }}
+
+  release:
+    # Only for a version tag: a draft release with every installer and their checksums. A person publishes it.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, appimage, flatpak]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Checksums
+        run: |
+          cd out && ls -l
+          for f in Omega-Lab-Setup.exe Omega-Lab.dmg Omega_Lab-x86_64.AppImage Omega-Lab.flatpak; do test -f "$f"; done
+          sha256sum Omega-Lab-Setup.exe Omega-Lab.dmg Omega_Lab-x86_64.AppImage Omega-Lab.flatpak > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Draft release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Omega Lab $GITHUB_REF_NAME" \
+            --notes-file packaging/release-notes.md \
+            out/Omega-Lab-Setup.exe out/Omega-Lab.dmg out/Omega_Lab-x86_64.AppImage out/Omega-Lab.flatpak out/SHA256SUMS.txt

@@ -53,6 +53,12 @@ Made by [Metis Aegis](https://github.com/Metis-Aegis-LLC). It looks and verifies
   a model that sees, `/draw …` works in Chat, and each **Say it** phrase can get a flashcard picture,
   labelled as an AI drawing and never used as a source. The picture model loads like any other model,
   so it swaps out the chat model while it draws.
+- **Training** (Gymnasion): fine-tune a model on your own examples, on your own computer. Omega Lab checks
+  the hardware, recommends a trainer and the biggest model it can handle, checks the data file (with line
+  numbers for anything wrong), runs [Unsloth](https://github.com/unslothai/unsloth) or
+  [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) with a live loss chart, then proves the result:
+  base and trained answers side by side on examples it never trained on, and the exported GGUF loaded in
+  llama.cpp. One click puts the trained model in Chat. See [Training](#training) below.
 - **Tools**: a scientific calculator and the periodic table (IUPAC 2024 atomic weights), from Pŷr.
 
 Speech runs on the node with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Supertonic 3 speaks
@@ -76,12 +82,38 @@ Every source and claim goes through these, adapted from Hank Green's six anchors
 
 ## Install it
 
-**The app.** Builds for Linux (AppImage, Flatpak), Windows (.exe installer) and macOS (.dmg) come from
-GitHub Actions (`.github/workflows/package.yml`). Opening the app starts Omega Lab and opens it in your
-browser; **Quit** (in the tray menu, or Settings → Quit) stops it and everything it started, which frees
-the model's memory. Nothing starts at login.
+One line, no admin rights, free. **Windows** (PowerShell):
 
-**From source**, on any of the three systems:
+```powershell
+irm https://raw.githubusercontent.com/Metis-Aegis-LLC/OMEGA-AI-for-All/main/install.ps1 | iex
+```
+
+**Linux (x86-64) and macOS (Apple Silicon)** (Terminal):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Metis-Aegis-LLC/OMEGA-AI-for-All/main/install.sh | sh
+```
+
+They download the app for your system from the latest [release](https://github.com/Metis-Aegis-LLC/OMEGA-AI-for-All/releases),
+check it against the release's `SHA256SUMS.txt`, and install it for you only (Windows:
+`%LOCALAPPDATA%\Programs\Omega Lab`; Linux: `~/.local/opt/omega-lab` and an app-menu entry; macOS:
+`~/Applications`). `OMEGA_LAB_UNINSTALL=1 sh install.sh` removes it again on Linux and macOS (Windows: Settings → Apps).
+The apps aren't code-signed, because signing costs money every year; installed this way, neither Windows
+nor macOS stops them with a warning. If you download a file from the release page yourself instead,
+Windows may say "Windows protected your PC" (**More info → Run anyway**) and macOS may refuse to open it
+the first time (right-click it → **Open**).
+
+**Having an AI agent install it?** Point it at [AGENT-INSTALL.md](AGENT-INSTALL.md): step-by-step
+instructions it can follow, including which setup questions to ask you rather than decide.
+
+Opening the app starts Omega Lab and opens it in your browser; **Quit** (in the tray menu, or
+Settings → Quit) stops it and everything it started, which frees the model's memory. Nothing starts at
+login. The installers are built and tested by GitHub Actions (`.github/workflows/package.yml`): each one
+is installed by the scripts above and started in CI before a release is drafted.
+
+### Run it from source
+
+On any system with Python 3.11+ (including Linux on ARM and Intel Macs):
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt    # Windows: .venv\Scripts\pip
@@ -109,6 +141,44 @@ can install Omega Lab as an app from the browser and use the microphone. Getting
 this computer's tailnet name in public certificate logs, so the wizard asks first. *Plain http on the
 tailnet*: works in the phone's browser, without the app icon or microphone, because phones allow those
 only on https pages (the page says so). Either way the wizard shows a QR code and the access key once.
+
+## Training
+
+The **Training** tab (Gymnasion) fine-tunes a model on your own examples. It wraps two trusted open-source
+trainers and never builds its own: [Unsloth](https://github.com/unslothai/unsloth) (fast, low memory;
+NVIDIA and AMD GPUs) and [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) (more models and
+methods; also runs on Apple Silicon and, slowly, on the processor alone). Each is installed on request
+into its own folder with its own PyTorch build: CUDA for NVIDIA, AMD's ROCm wheels (which bring their own
+runtime, so no separate ROCm install) for AMD, Metal for Apple. Omega Lab drives them as separate
+programs and uses none of their code.
+
+1. **This machine**: the graphics, its memory (on an APU like the Radeon 780M or Strix Halo, the system
+   memory the GPU may use) and the drivers, with the largest model each method can train here
+   (≈ QLoRA 0.7 GB per billion parameters + 3 GB, LoRA 2.25 GB + 3, full fine-tuning 16 GB + 4;
+   every run records what it really used).
+2. **Trainer**: the recommended one is marked, with the reason. Install takes a few GB.
+3. **Base model**: one on the computer (a folder with `.safetensors`; GGUF files can't be trained), a
+   suggested starter, or any Hugging Face id. Size, licence and fit are shown.
+4. **Data**: a `.json` or `.jsonl` file of chat conversations (`messages` or ShareGPT), Alpaca
+   instruction/answer pairs, or `prompt`/`chosen`/`rejected` pairs for preference training (DPO, ORPO).
+   It shows the row count, the format, three examples, and every problem with its line number, and can
+   save a copy in another format. `examples/training/unit-answers.jsonl` is a small set to try.
+5. **Settings**: method (QLoRA, LoRA, full), epochs and intensity, with an Advanced drawer for the rest.
+   10% of the rows (at least one, once there are 5 or more) are held out before training and never trained on.
+6. **Start**: a live log, progress, time left and a loss chart. The run keeps going if you close the page
+   or restart Omega Lab; **Cancel** stops it and everything it started, and a cancelled or failed run can
+   resume from its last checkpoint. Chat models are unloaded while training, and the swapper refuses to
+   load one until the run ends.
+
+When it finishes, nothing is called done until it's checked: the held-out examples are answered by the
+base model and the trained one side by side, with the held-out loss of each; the GGUF is loaded in
+llama.cpp and answers the same prompts; the loss curve is saved; and `meta.json` records the base model's
+and data's SHA-256, every setting, the trainer's and PyTorch's versions and the hardware, so the run can be
+repeated. **Load in chat** adds the GGUF to the model list.
+
+Tested on a Radeon 780M (gfx1103, 24 GB shared): Unsloth QLoRA on Qwen3-1.7B took 97 s for 2 epochs of the
+example set and peaked at 2.6 GB of GPU memory; held-out loss fell from 3.26 to 0.05. Runs live in the data
+folder under `train/runs/`, trainers under `train/backends/`.
 
 ## Run it by hand
 

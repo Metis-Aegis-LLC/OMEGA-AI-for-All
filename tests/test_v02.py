@@ -360,4 +360,13 @@ def test_setup_wizard_first_run_writes_config_and_only_the_listed_hermes_keys(cf
 def test_sandbox_sets_docker_backend_only():
     from pathlib import Path
     from omega import wizard as W
+    import pytest
+    mp = pytest.MonkeyPatch()
+    mp.setattr(W, "docker_state", lambda: {"running": True, "env": {}})
     assert W.hermes_changes("sandbox", [], Path("/x")) == [("terminal.backend", "docker"), ("terminal.docker_forward_env", "[]")]
+    # A rootless engine off PATH: Hermes is told where the CLI and the socket are, and nothing else.
+    mp.setattr(W, "docker_state", lambda: {"running": True, "env": {"DOCKER_HOST": "unix:///run/user/7/docker.sock",
+                                                                     "HERMES_DOCKER_BINARY": "/opt/d/docker"}})
+    assert W.hermes_changes("sandbox", [], Path("/x"))[2:] == [("DOCKER_HOST", "unix:///run/user/7/docker.sock"),
+                                                              ("HERMES_DOCKER_BINARY", "/opt/d/docker")]
+    mp.undo()

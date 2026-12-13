@@ -9,3 +9,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 reports/private/
+unsloth_compiled_cache/
+llama-swap.trained.yaml
+*.trained.yaml

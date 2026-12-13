@@ -135,16 +135,52 @@ async def list_models(url: str, api_key: str = "") -> list[str]:
     return [m.get("id", "") for m in r.json().get("data", [])]
 
 
+def find_docker() -> str:
+    """The docker CLI: on PATH, else where Docker's static or rootless install puts it, else Docker Desktop's."""
+    found = shutil.which("docker")
+    if found:
+        return found
+    exe = "docker.exe" if os.name == "nt" else "docker"
+    for d in (Path.home() / ".local/opt/docker", Path.home() / "bin", Path("/usr/local/bin"),
+              Path("/Applications/Docker.app/Contents/Resources/bin"),
+              Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Docker/Docker/resources/bin"):
+        if (d / exe).is_file() and os.access(d / exe, os.X_OK):
+            return str(d / exe)
+    return ""
+
+
+def docker_hosts() -> list[str]:
+    """Where a Docker engine may answer: DOCKER_HOST, the default, then a rootless engine's socket."""
+    hosts = [os.environ.get("DOCKER_HOST", "")]
+    if os.name != "nt":
+        run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+        if Path(run, "docker.sock").exists():
+            hosts.append(f"unix://{run}/docker.sock")
+    return list(dict.fromkeys(hosts))  # "" means Docker's own default
+
+
 def docker_state() -> dict:
-    path = shutil.which("docker")
+    """Is Docker installed, and is an engine answering? `env` holds what Hermes needs to reach it when
+    that isn't the default (a rootless engine, or a docker CLI that isn't on PATH)."""
+    path = find_docker()
     if not path:
-        return {"installed": False, "running": False, "install_url": DOCKER_INSTALL}
-    try:
-        p = subprocess.run([path, "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True, timeout=8)
-        running = p.returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        running = False
-    return {"installed": True, "running": running, "install_url": DOCKER_INSTALL}
+        return {"installed": False, "running": False, "install_url": DOCKER_INSTALL, "env": {}}
+    for host in docker_hosts():
+        try:
+            env = {**os.environ, "DOCKER_HOST": host} if host else os.environ
+            p = subprocess.run([path, "info", "--format", "{{.ServerVersion}}"], capture_output=True, text=True,
+                               timeout=8, env=env)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if p.returncode == 0:
+            extra = {}
+            if host and host != os.environ.get("DOCKER_HOST"):
+                extra["DOCKER_HOST"] = host
+            if not shutil.which("docker"):
+                extra["HERMES_DOCKER_BINARY"] = path
+            return {"installed": True, "running": True, "install_url": DOCKER_INSTALL, "env": extra,
+                    "version": p.stdout.strip(), "rootless": "docker.sock" in host and "/run/user/" in host}
+    return {"installed": True, "running": False, "install_url": DOCKER_INSTALL, "env": {}}
 
 
 def hermes_home(configured: str = "") -> Path:
@@ -349,7 +385,9 @@ async def hermes_get(home: Path, key: str) -> str:
 def hermes_changes(agent: str, trusted: list[str], home: Path) -> list[tuple[str, str]]:
     """Exactly the Hermes keys the wizard sets for each choice, nothing else."""
     if agent == "sandbox":
-        return [("terminal.backend", "docker"), ("terminal.docker_forward_env", "[]")]
+        # A rootless engine, or a docker CLI off PATH, needs Hermes told where it is (Hermes reads its .env).
+        reach = sorted(docker_state().get("env", {}).items())
+        return [("terminal.backend", "docker"), ("terminal.docker_forward_env", "[]"), *reach]
     roots = [str(Path(t).expanduser().resolve()) for t in trusted]
     # Hermes's own home stays writable too, or it couldn't save its memory, skills or schedule (its docs).
     roots.append(str(home.resolve()))

@@ -15,12 +15,15 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
+import yaml
 
 from . import api as api_mod
 from . import config as config_mod
 from . import prompts as P
 from . import phone as phone_mod
 from . import setup_api
+from . import swap as swap_mod
+from .train import api as train_api
 from .conductor import Busy, Conductor
 from .figures import FENCE, render
 from .pyr import search as pyr_search
@@ -77,10 +80,10 @@ def create_app(cfg=None) -> FastAPI:
     @app.get("/api/state")
     async def state():
         return {"assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
-                "models": cfg.models, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
+                "models": {**cfg.models, **trained_models()}, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
                 "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models, "hermes_vision": cfg.hermes.enabled and cfg.hermes.sees_pictures,
                 "image_model": cfg.image_model, "image_size": cfg.image_size, "image_models": cfg.picture_models(),
-                "version": "0.3", "launched": bool(os.environ.get("OMEGA_LAUNCHED"))}
+                "version": "0.4", "launched": bool(os.environ.get("OMEGA_LAUNCHED"))}
 
     @app.post("/api/quit")
     async def quit_app():
@@ -90,6 +93,9 @@ def create_app(cfg=None) -> FastAPI:
             raise HTTPException(409, "OMEGA wasn't opened as the app; stop it where it was started.")
         if conductor.active:
             raise HTTPException(409, "a plan is running; cancel it or wait, then quit")
+        act = app.state.train_jobs.active()
+        if act:  # quitting the app stops a training run too (its checkpoints allow a resume)
+            await asyncio.to_thread(app.state.train_jobs.cancel, app.state.train_jobs.find(act["id"]))
         asyncio.get_running_loop().call_later(0.5, os._exit, 0)
         return {"ok": True}
 
@@ -302,6 +308,19 @@ def create_app(cfg=None) -> FastAPI:
 
     api_mod.setup(app, cfg, conductor, cfg.data)
     setup_api.setup(app, cfg, conductor)
+    train_api.setup(app, cfg, swap_root)
+
+    def trained_models() -> dict:
+        """Models trained in the Training tab and loaded into the swapper, for Chat's model list."""
+        sc = cfg.swap_config_path()
+        tf = swap_mod.trained_path(sc) if sc else None
+        if not tf or not tf.exists():
+            return {}
+        try:
+            doc = yaml.safe_load(tf.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
+            return {}
+        return {n: "Trained here (Training tab)." for n in (doc.get("models") or {})}
 
     @app.get("/api/figures/{name}")
     async def figure(name: str):
