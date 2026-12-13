@@ -37,6 +37,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
+import psutil
 import yaml
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -46,31 +47,53 @@ PROXIED = ("/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/ima
 
 
 def mem_available_mib() -> int:
-    for line in Path("/proc/meminfo").read_text().splitlines():
-        if line.startswith("MemAvailable:"):
-            return int(line.split()[1]) // 1024
-    return 0
+    """Memory free for a new model: MemAvailable on Linux, the same figure psutil gives on Mac and Windows."""
+    return psutil.virtual_memory().available // 2**20
+
+
+def program_name(first_arg: str) -> str:
+    """A command's program as a /-path without .exe, so one pattern fits Linux, Mac and Windows."""
+    name = first_arg.replace("\\", "/")
+    return name[:-4] if name.lower().endswith(".exe") else name
 
 
 def other_inference(pattern: str, own_pids: set[int]) -> list[str]:
     """Command lines of running processes that match the pattern, except our own children."""
     rx = re.compile(pattern)
     found = []
-    for d in Path("/proc").iterdir():
-        if not d.name.isdigit() or int(d.name) in own_pids or int(d.name) == os.getpid():
+    for proc in psutil.process_iter(["pid", "cmdline", "status"]):
+        info = proc.info
+        if info["pid"] in own_pids or info["pid"] == os.getpid():
             continue
-        try:
-            raw = (d / "cmdline").read_bytes()
-            state = (d / "stat").read_text().rsplit(")", 1)[1].split()[0]
-        except OSError:
+        args = info.get("cmdline") or []
+        if not args or info.get("status") == psutil.STATUS_ZOMBIE:
             continue
-        if not raw or state == "Z":
-            continue
-        cmd = raw.replace(b"\0", b" ").decode(errors="replace").strip()
-        exe = cmd.split(" ", 1)[0]
-        if rx.search(exe + " "):
-            found.append(f"{d.name} {cmd[:160]}")
+        if rx.search(program_name(args[0]) + " "):
+            found.append(f"{info['pid']} {' '.join(args)[:160]}")
     return found
+
+
+def split_command(cmd: str) -> list[str]:
+    """A cmd string from llama-swap.yaml as arguments. Windows paths keep their backslashes."""
+    if os.name != "nt":
+        return shlex.split(cmd)
+    return [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in shlex.split(cmd, posix=False)]
+
+
+def stop_tree(proc: subprocess.Popen, kill: bool = False) -> None:
+    """Stop a model server and anything it started."""
+    if os.name != "nt":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL if kill else signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        return
+    try:
+        parent = psutil.Process(proc.pid)
+        for p in parent.children(recursive=True) + [parent]:
+            p.kill() if kill else p.terminate()
+    except psutil.NoSuchProcess:
+        pass
 
 
 def free_port() -> int:
@@ -158,20 +181,14 @@ class Swapper:
         name, proc = self.current, self.proc
         self.stopping = True
         self.note(f"unloading {name} ({why})")
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
+        stop_tree(proc)
         for _ in range(600):
             if proc.poll() is not None:
                 break
             await asyncio.sleep(0.1)
         else:
-            self.note(f"{name} ignored SIGTERM for 60 s, sending SIGKILL")
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            self.note(f"{name} ignored the stop request for 60 s, killing it")
+            stop_tree(proc, kill=True)
             proc.wait()
         self.proc, self.current, self.port = None, None, 0
         self.stopping = False
@@ -195,8 +212,8 @@ class Swapper:
         log = open(self.log_dir / f"{re.sub(r'[^A-Za-z0-9_.-]', '_', name)}.log", "ab")
         self.note(f"pre-flight ok ({have} MiB available); loading {name}")
         t0 = time.time()
-        self.proc = subprocess.Popen(shlex.split(cmd), stdout=log, stderr=subprocess.STDOUT, env=env,
-                                     start_new_session=True)
+        group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
+        self.proc = subprocess.Popen(split_command(cmd), stdout=log, stderr=subprocess.STDOUT, env=env, **group)
         self.current = name
         asyncio.get_running_loop().create_task(self._watch(name, self.proc))
         check = m.get("checkEndpoint", "/health")

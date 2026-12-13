@@ -108,3 +108,18 @@ def test_image_servers_count_as_inference_processes():
     assert rx.search("/home/x/builds/stable-diffusion.cpp/build/bin/sd-server ")
     assert rx.search("sd-cli ")
     assert not rx.search("/usr/bin/vsd-serverless ")
+
+
+def test_cross_platform_helpers(monkeypatch):
+    import os
+    from omega import swap
+    assert swap.program_name("C:\\Program Files\\llama\\llama-server.exe") == "C:/Program Files/llama/llama-server"
+    rx = __import__("re").compile(swap.INFERENCE_PATTERN)
+    for exe in ("/usr/bin/llama-server", "C:\\llama\\llama-server.exe", "ollama", "/opt/sd-server"):
+        assert rx.search(swap.program_name(exe) + " "), exe
+    assert not rx.search(swap.program_name("/usr/bin/my-llama-server-helper") + " ")
+    assert swap.split_command('"/a b/llama-server" --port 5 -m "/m n/x.gguf"') == ["/a b/llama-server", "--port", "5", "-m", "/m n/x.gguf"]
+    monkeypatch.setattr(os, "name", "nt")
+    assert swap.split_command('"C:\\Users\\A B\\llama-server.exe" -m "C:\\m\\x.gguf" --port 5') == \
+        ["C:\\Users\\A B\\llama-server.exe", "-m", "C:\\m\\x.gguf", "--port", "5"]
+    assert swap.mem_available_mib() > 0

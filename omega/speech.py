@@ -40,13 +40,8 @@ SENTENCE = re.compile(r"(?<=[.!?。！？])\s+")
 
 
 def mem_available_mib() -> int:
-    try:
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            if line.startswith("MemAvailable:"):
-                return int(line.split()[1]) // 1024
-    except OSError:
-        pass
-    return 1 << 30
+    import psutil
+    return psutil.virtual_memory().available // 2**20
 
 
 class SpeechError(Exception):

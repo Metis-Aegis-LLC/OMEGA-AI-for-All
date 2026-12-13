@@ -8,6 +8,7 @@ Only run it with models you load yourself.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import shutil
 import sys
@@ -40,10 +41,19 @@ PRELUDE = textwrap.dedent("""
     })
 """)
 
+# Memory and CPU caps where the system has them (Linux; macOS may refuse the memory cap). Windows has no
+# `resource` module, so there the time limit below is the only cap.
 LIMITS = textwrap.dedent("""
-    import resource
-    resource.setrlimit(resource.RLIMIT_AS, ({mem}, {mem}))
-    resource.setrlimit(resource.RLIMIT_CPU, ({cpu}, {cpu}))
+    try:
+        import resource
+    except ImportError:
+        resource = None
+    if resource:
+        for _what, _n in ((resource.RLIMIT_AS, {mem}), (resource.RLIMIT_CPU, {cpu})):
+            try:
+                resource.setrlimit(_what, (_n, _n))
+            except (ValueError, OSError):
+                pass
 """)
 
 
@@ -60,6 +70,18 @@ def extract_code(text: str) -> str:
     return (m.group(1) if m else text).strip()
 
 
+def job_env(work: Path) -> dict:
+    """A bare environment for the figure job: no keys or tokens from OMEGA's own environment."""
+    env = {"MPLBACKEND": "Agg", "HOME": str(work), "MPLCONFIGDIR": str(work)}
+    if os.name == "nt":
+        env.update({k: os.environ[k] for k in ("SYSTEMROOT", "WINDIR") if k in os.environ},
+                   PATH=os.environ.get("SYSTEMROOT", "C:\\Windows") + "\\System32", TEMP=str(work), TMP=str(work),
+                   USERPROFILE=str(work))
+    else:
+        env["PATH"] = "/usr/bin:/bin"
+    return env
+
+
 async def render(code: str, out_png: Path, timeout_s: int = 60, memory_mb: int = 2048) -> FigureResult:
     work = Path(tempfile.mkdtemp(prefix="omega-fig-"))
     try:
@@ -69,7 +91,7 @@ async def render(code: str, out_png: Path, timeout_s: int = 60, memory_mb: int =
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-I", str(script), cwd=str(work),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-            env={"MPLBACKEND": "Agg", "PATH": "/usr/bin:/bin", "HOME": str(work)},
+            env=job_env(work),
         )
         try:
             _, err = await asyncio.wait_for(proc.communicate(), timeout=timeout_s + 5)

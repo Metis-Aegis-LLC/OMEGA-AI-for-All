@@ -58,16 +58,9 @@ def gib(n: float) -> float:
 # ---- the machine ----------------------------------------------------------------------------------------
 
 def memory() -> dict:
-    try:
-        import psutil
-        vm = psutil.virtual_memory()
-        return {"total_gib": gib(vm.total), "available_gib": gib(vm.available)}
-    except ImportError:
-        info = {}
-        for line in Path("/proc/meminfo").read_text().splitlines():
-            k, v = line.split(":", 1)
-            info[k] = int(v.split()[0]) * 1024
-        return {"total_gib": gib(info["MemTotal"]), "available_gib": gib(info["MemAvailable"])}
+    import psutil
+    vm = psutil.virtual_memory()
+    return {"total_gib": gib(vm.total), "available_gib": gib(vm.available)}
 
 
 def gpus() -> list[str]:
