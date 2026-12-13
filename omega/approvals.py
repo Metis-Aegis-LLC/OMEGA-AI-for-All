@@ -16,12 +16,13 @@ CHOICE_LABELS = {"once": "Allow once", "session": "Allow this session", "always"
 
 
 class Approvals:
-    def __init__(self, base_url: str, api_key: str, log_path: Path, timeout_s: int = 300):
+    def __init__(self, base_url: str, api_key: str, log_path: Path, timeout_s: int = 300, notify=None):
         self.root = base_url.rstrip("/").removesuffix("/v1")
         self.api_key = api_key
         self.log_path = Path(log_path)
         self.timeout_s = timeout_s
         self.pending: dict[str, dict] = {}
+        self.notify = notify or (lambda where, text: None)  # also tells a plan's run log
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
@@ -67,6 +68,8 @@ class Approvals:
         ok = r.status_code == 200
         self._log(where=card["where"], event="answered", choice=choice, request_id=request_id,
                   command=card["command"], hermes=("ok" if ok else f"HTTP {r.status_code} {r.text[:200]}"))
+        self.notify(card["where"], f"You answered {CHOICE_LABELS[choice].lower()}: {card['command'][:160]}"
+                                   + ("" if ok else f" (Hermes didn't take it: HTTP {r.status_code})"))
         if not ok:
             raise RuntimeError(f"Hermes did not take the answer (HTTP {r.status_code}); it may have stopped waiting.")
         return {"ok": True, "choice": choice}
@@ -77,6 +80,7 @@ class Approvals:
             self.pending.pop(card["id"], None)
             self._log(where=where, event="no answer", request_id=card["id"], command=card["command"],
                       note="Hermes treats silence as no")
+            self.notify(where, f"No answer in time, so Hermes treated it as no: {card['command'][:160]}")
 
     async def refusals(self, session_id: str, since: float, where: str) -> list[str]:
         """Hermes's own refusals in this turn (hardline blocks, denials, sandbox write denials), read from the

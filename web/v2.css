@@ -331,3 +331,56 @@ details.tools div { font: 12.5px/1.6 ui-monospace, "JetBrains Mono", monospace; 
 .ask-note { margin: 8px 0 0; }
 .refused { border-left: 4px solid var(--error); background: var(--error-soft); padding: 8px 12px; border-radius: 8px;
   margin: 8px 0; font-size: 14px; white-space: pre-wrap; }
+
+/* Setup wizard */
+.wizard { position: fixed; inset: 0; z-index: 30; background: var(--base); overflow-y: auto; }
+.wz-inner { max-width: 760px; margin: 0 auto; padding: 28px 20px 40px; min-height: 100%; display: flex; flex-direction: column; }
+.wz-steps { display: flex; gap: 6px; list-style: none; padding: 0; margin: 0 0 22px; flex-wrap: wrap; counter-reset: wz; }
+.wz-steps li { counter-increment: wz; font-size: 13px; font-weight: 600; color: var(--muted); padding: 6px 12px;
+  border-radius: 999px; border: 1px solid var(--line); }
+.wz-steps li::before { content: counter(wz) " · "; }
+.wz-steps li.now { background: var(--accent); color: var(--accent-on); border-color: var(--accent); }
+.wz-steps li.past { color: var(--text); }
+.wz-body { flex: 1; }
+.wz-body h1 { font-family: Fraunces, serif; font-size: clamp(28px, 5vw, 40px); margin: 0 0 8px; }
+.wz-body .lead { font-size: 17px; margin: 0 0 18px; max-width: 60ch; }
+.wz-nav { display: flex; gap: 10px; align-items: center; padding-top: 20px; position: sticky; bottom: 0;
+  background: linear-gradient(transparent, var(--base) 30%); padding-bottom: 8px; }
+.wz-nav .btn { min-height: 44px; }
+.wz-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 8px 0 10px; }
+.wz-cards.one { grid-template-columns: 1fr; }
+.wz-card { text-align: left; display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: 20px;
+  border: 2px solid var(--line); background: var(--surface); color: var(--text); font: inherit; cursor: pointer; }
+.wz-card strong { font-size: 18px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.wz-card span { color: var(--muted); font-size: 15px; }
+.wz-card[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.wz-card[aria-checked="true"] span { color: var(--text); }
+.wz-card .warn-line { color: var(--warn); font-weight: 600; }
+.wz-caution { font-weight: 600; }
+.notice { background: var(--warn-soft); color: var(--text); border-radius: 12px; padding: 10px 14px; margin: 8px 0; }
+.link-btn { background: none; border: 0; color: var(--accent); text-decoration: underline; padding: 4px 0; font: inherit; cursor: pointer; }
+.trusted-list { list-style: none; padding: 0; margin: 6px 0 10px; }
+.trusted-list li { padding: 4px 0; word-break: break-all; }
+.picker { border: 1px solid var(--line); border-radius: 16px; margin: 10px 0; padding: 10px; background: var(--surface-solid); }
+.picker-head { padding: 4px 6px 8px; word-break: break-all; }
+.picker-list { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; }
+.picker-list button { text-align: left; background: none; border: 0; padding: 10px 8px; border-radius: 10px; font: inherit; color: var(--text); cursor: pointer; }
+.picker-list button:hover, .picker-list button:focus-visible { background: var(--accent-soft); }
+.picker-actions { display: flex; gap: 8px; padding-top: 8px; }
+.wz-detail { margin: 6px 0 12px; }
+.wz-detail .bar { height: 8px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 10px 0 4px; }
+.wz-detail .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .6s ease; }
+.model-pick select { margin-left: 8px; }
+.advanced { margin-top: 14px; }
+.advanced summary { cursor: pointer; color: var(--muted); }
+ul.plain { padding-left: 18px; }
+ul.plain code, .hint code { word-break: break-all; }
+.setup-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.qr { background: #fff; padding: 12px; border-radius: 16px; display: inline-block; margin: 8px 0; }
+.qr svg { display: block; width: 220px; height: 220px; }
+.key-once { font-size: 20px; letter-spacing: .04em; padding: 10px 14px; border-radius: 12px; background: var(--surface-solid);
+  border: 1px dashed var(--outline); display: inline-block; user-select: all; }
+.http-note { position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 25; display: flex; gap: 12px; align-items: center;
+  background: var(--warn-soft); color: var(--text); border-radius: 16px; padding: 12px 16px; box-shadow: 0 8px 30px rgba(20, 16, 14, .18); }
+.http-note span { flex: 1; font-size: 14px; }
+.hint.pre { white-space: pre-wrap; }

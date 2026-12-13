@@ -310,3 +310,52 @@ def test_hermes_refusals_are_shown(client):
     ev = events(client.post("/api/chat", json={"messages": [{"role": "user", "content": "format the disk"}], "mode": "agent"}))
     refused = [e["text"] for e in ev if e["type"] == "refused"]
     assert len(refused) == 1 and refused[0].startswith("BLOCKED (hardline)")
+
+
+def test_setup_wizard_first_run_writes_config_and_only_the_listed_hermes_keys(cfg, tmp_path, monkeypatch, fake_url):
+    from omega import wizard as W
+    from omega.server import create_app
+    home = tmp_path / "hermes"; home.mkdir()
+    (home / ".env").write_text("API_SERVER_PORT=8650\n")
+    trusted = tmp_path / "projects"; trusted.mkdir()
+    cfg.source, cfg.first_run = tmp_path / "config.yaml", True
+    sets = []
+
+    async def fake_set(h, k, v):
+        sets.append((k, v))
+        if k.isupper():
+            with open(h / ".env", "a") as f:
+                f.write(f"{k}={v}\n")
+
+    async def fake_get(h, k):
+        return "120" if k == "approvals.timeout" else ""
+    monkeypatch.setattr(W, "hermes_set", fake_set)
+    monkeypatch.setattr(W, "hermes_get", fake_get)
+    monkeypatch.setattr(W, "hermes_state", lambda: {"installed": True, "home": str(home), "install_url": "", "api_server": False, "port": 8650})
+    with TestClient(create_app(cfg)) as c:
+        assert c.get("/api/ping").json()["setup"] is True
+        info = c.get("/api/setup").json()
+        assert info["recommended"]["sha256"] and info["machine"]["total_gib"] > 0
+        assert c.post("/api/setup/apply", json={"agent": "full", "trusted": [], "llm": {}}).status_code == 422
+        r = c.post("/api/setup/apply", json={"agent": "full", "trusted": [str(trusted)],
+                                              "llm": {"source": "server", "url": fake_url + "/v1", "chat_model": "chat"}})
+        assert r.status_code == 200, r.text
+        out = r.json()
+        keys = [k for k, _ in sets]
+        assert keys[:3] == ["terminal.backend", "approvals.mode", "HERMES_WRITE_SAFE_ROOT"]
+        assert dict(sets)["approvals.mode"] == "manual" and dict(sets)["terminal.backend"] == "local"
+        assert str(trusted) in dict(sets)["HERMES_WRITE_SAFE_ROOT"]
+        assert set(keys) <= {"terminal.backend", "approvals.mode", "HERMES_WRITE_SAFE_ROOT", "API_SERVER_ENABLED",
+                             "API_SERVER_KEY", "model.provider", "model.base_url", "model.default"}
+        assert any(b.endswith(tuple("0123456789")) and ".env.omega-backup-" in b for b in out["backups"])
+        assert cfg.first_run is False and cfg.hermes.base_url.endswith(":8650/v1") and cfg.hermes.approval_timeout_s == 120
+        assert (tmp_path / "config.yaml").stat().st_mode & 0o077 == 0
+        # Now a key is needed, like everywhere else
+        assert c.get("/api/setup").status_code == 401
+        assert c.get("/api/setup", headers={"X-Omega-Key": out["access_key"]}).status_code == 200
+
+
+def test_sandbox_sets_docker_backend_only():
+    from pathlib import Path
+    from omega import wizard as W
+    assert W.hermes_changes("sandbox", [], Path("/x")) == [("terminal.backend", "docker"), ("terminal.docker_forward_env", "[]")]

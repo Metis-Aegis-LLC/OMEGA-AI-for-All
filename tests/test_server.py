@@ -14,7 +14,7 @@ def test_ping_needs_no_key_and_says_whether_the_key_fits(cfg):
     cfg.access_key = "s3cret"
     with TestClient(create_app(cfg)) as client:
         assert client.get("/api/system").status_code == 401
-        assert client.get("/api/ping").json() == {"omega": "ok", "key_required": True, "key_ok": False}
+        assert client.get("/api/ping").json() == {"omega": "ok", "key_required": True, "setup": False, "key_ok": False}
         assert client.get("/api/ping", headers={"X-Omega-Key": "nope"}).json()["key_ok"] is False
         assert client.get("/api/ping", headers={"X-Omega-Key": "s3cret"}).json()["key_ok"] is True
 

@@ -8,3 +8,5 @@ pytest>=8
 python-multipart>=0.0.9
 pypdf>=4
 sherpa-onnx>=1.12
+psutil>=5.9
+segno>=1.6

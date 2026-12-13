@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OMEGA</title>
 <meta name="theme-color" content="#FFFBF5">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%94%A5%3C/text%3E%3C/svg%3E">
+<link rel="icon" type="image/png" href="/static/icons/favicon-64.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Omega Lab">
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/v2.css">
 </head>
@@ -150,6 +155,15 @@
     <p class="hint">The level changes how lessons are explained, never the facts or the citation rules. The wait before a quiz is part of what makes it stick.</p>
   </div>
 
+  <div class="set-group" id="set-setup">
+    <div class="section-label">Setup</div>
+    <p class="hint">Change how much the agent may touch, where the models come from, or the phone address.</p>
+    <div class="setup-btns"><button class="btn ghost small" type="button" data-step="1">The agent</button>
+      <button class="btn ghost small" type="button" data-step="2">Models</button>
+      <button class="btn ghost small" type="button" data-step="3">Phone</button>
+      <button class="btn ghost small" type="button" data-step="0">Run the whole setup</button></div>
+  </div>
+
   <div class="set-group">
     <div class="section-label">Appearance</div>
     <div class="seg" id="theme-seg" role="radiogroup" aria-label="Theme">
@@ -177,6 +191,8 @@
 <script src="/static/js/pictures.js"></script>
 <script src="/static/js/tools.js"></script>
 <script src="/static/js/settings.js"></script>
+<script src="/static/js/phone.js"></script>
+<script src="/static/js/wizard.js"></script>
 <script src="/static/js/main.js"></script>
 </body>
 </html>

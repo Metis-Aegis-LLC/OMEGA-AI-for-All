@@ -19,6 +19,8 @@ import httpx
 from . import api as api_mod
 from . import config as config_mod
 from . import prompts as P
+from . import phone as phone_mod
+from . import setup_api
 from .conductor import Busy, Conductor
 from .figures import FENCE, render
 from .pyr import search as pyr_search
@@ -29,6 +31,7 @@ WEB = config_mod.ROOT / "web"
 def create_app(cfg=None) -> FastAPI:
     cfg = cfg or config_mod.load()
     conductor = Conductor(cfg)
+    serve = phone_mod.Serve()
     figures_dir = cfg.data / "figures"
     figures_dir.mkdir(parents=True, exist_ok=True)
 
@@ -36,12 +39,17 @@ def create_app(cfg=None) -> FastAPI:
     async def lifespan(app):
         conductor.resume_unfinished()
         tasks = [asyncio.create_task(job()) for job in getattr(app.state, "background", [])]
+        if cfg.phone_https:
+            res = await serve.start(cfg.host, int(cfg.port))
+            print(f"Phone address: {res['url']}" if res["ok"] else f"NOTE: the phone address didn't start: {res['error']}",
+                  flush=True)
         yield
+        await serve.stop()
         for t in tasks:
             t.cancel()
 
     app = FastAPI(title="OMEGA", lifespan=lifespan)
-    app.state.cfg, app.state.conductor = cfg, conductor
+    app.state.cfg, app.state.conductor, app.state.serve = cfg, conductor, serve
 
     @app.middleware("http")
     async def key_check(request: Request, call_next):
@@ -58,6 +66,14 @@ def create_app(cfg=None) -> FastAPI:
     async def index():
         return FileResponse(WEB / "index.html")
 
+    @app.get("/sw.js")
+    async def service_worker():
+        return FileResponse(WEB / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/manifest.webmanifest")
+    async def manifest():
+        return FileResponse(WEB / "manifest.webmanifest", media_type="application/manifest+json")
+
     @app.get("/api/state")
     async def state():
         return {"assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
@@ -70,14 +86,15 @@ def create_app(cfg=None) -> FastAPI:
     async def ping(request: Request):
         """No key needed: tells the page whether OMEGA is up, whether it wants a key, and whether the given one fits."""
         given = request.headers.get("x-omega-key") or request.query_params.get("key", "")
-        return {"omega": "ok", "key_required": bool(cfg.access_key),
+        return {"omega": "ok", "key_required": bool(cfg.access_key), "setup": cfg.first_run,
                 "key_ok": not cfg.access_key or (bool(given) and secrets.compare_digest(given, cfg.access_key))}
 
-    swap_root = re.sub(r"/v1/?$", "", cfg.llm.base_url.rstrip("/"))
+    def swap_root() -> str:
+        return re.sub(r"/v1/?$", "", cfg.llm.base_url.rstrip("/"))
 
     async def swap_state() -> dict:
         """The swapper's model list, plus omega-swap's /running details when it has them."""
-        out: dict = {"url": swap_root}
+        out: dict = {"url": swap_root()}
         try:
             out["models"] = await conductor.llm.models()
             out["ok"] = True
@@ -86,7 +103,7 @@ def create_app(cfg=None) -> FastAPI:
             return out
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as c:
-                r = await c.get(f"{swap_root}/running")
+                r = await c.get(f"{swap_root()}/running")
             run = r.json() if r.status_code == 200 else {}
         except Exception:
             run = {}
@@ -155,7 +172,7 @@ def create_app(cfg=None) -> FastAPI:
             known_model(name)
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as c:
-                r = await c.post(f"{swap_root}/crashed/{name}/clear")
+                r = await c.post(f"{swap_root()}/crashed/{name}/clear")
             r.raise_for_status()
         except Exception as e:
             raise HTTPException(502, f"the swapper didn't clear it: {_short(e)}")
@@ -168,7 +185,7 @@ def create_app(cfg=None) -> FastAPI:
             raise HTTPException(409, "a plan is running; unload after it finishes")
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as c:
-                r = await c.post(f"{swap_root}/unload")
+                r = await c.post(f"{swap_root()}/unload")
             r.raise_for_status()
         except Exception as e:
             raise HTTPException(502, f"the swapper didn't unload: {_short(e)}")
@@ -273,6 +290,7 @@ def create_app(cfg=None) -> FastAPI:
         return StreamingResponse(gen(), media_type="text/event-stream")
 
     api_mod.setup(app, cfg, conductor, cfg.data)
+    setup_api.setup(app, cfg, conductor)
 
     @app.get("/api/figures/{name}")
     async def figure(name: str):
@@ -463,7 +481,11 @@ def main():
         else:
             print("NOTE: tls_cert/tls_key are set but the files are missing, so OMEGA serves plain http. "
                   "The microphone works only over https (see README).", flush=True)
-    uvicorn.run(create_app(cfg), host=cfg.host, port=int(cfg.port), **tls)
+    # OMEGA_PORT lets the desktop launcher (or a second copy for testing) pick another port.
+    cfg.port = int(os.environ.get("OMEGA_PORT") or cfg.port)
+    if cfg.first_run:
+        print(f"No config.yaml yet: open http://127.0.0.1:{cfg.port}/ on this computer to run the setup.", flush=True)
+    uvicorn.run(create_app(cfg), host="127.0.0.1" if cfg.first_run else cfg.host, port=int(cfg.port), **tls)
 
 
 if __name__ == "__main__":

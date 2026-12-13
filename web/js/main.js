@@ -26,6 +26,8 @@
     let ping;
     try { ping = await (await fetch('/api/ping', { headers: O.headers() })).json(); }
     catch { lockedOut("Can't reach OMEGA.", 'Check the system', () => O.Settings.open('check')); O.setDot('bad'); return; }
+    S.setup = !!ping.setup;
+    if (ping.setup) { O.setDot('warn'); O.Wizard.open(); return; }
     if (!ping.key_ok) {
       O.setDot('warn');
       lockedOut(S.key ? "The saved access key doesn't fit." : 'OMEGA needs its access key.', 'Add the key', () => O.Settings.open('key'));

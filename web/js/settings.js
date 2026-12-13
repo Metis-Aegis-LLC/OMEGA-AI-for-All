@@ -225,5 +225,6 @@
   // A quiet check every two minutes keeps the dot on the gear honest, only while the page is visible.
   setInterval(() => { if (!document.hidden && panel.hidden && !S.busy) check({ quiet: true }); }, 120000);
 
+  O.$$('#set-setup [data-step]').forEach((b) => { b.onclick = () => { close(); O.Wizard.open(+b.dataset.step); }; });
   O.Settings = { open, close, check, fillPrefs, checkSoon() { clearTimeout(checkTimer); checkTimer = setTimeout(() => check({ quiet: true }), 400); } };
 })();

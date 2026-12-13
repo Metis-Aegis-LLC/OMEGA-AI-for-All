@@ -8,6 +8,7 @@ These pieces ship with it under their own licences, all compatible with AGPL-3.0
 | Fraunces font | `web/fonts/fraunces_*.ttf` | SIL Open Font License 1.1 | `Fraunces-OFL.txt` |
 | DM Sans font | `web/fonts/dmsans_*.ttf` | SIL Open Font License 1.1 | `DMSans-OFL.txt` |
 | Element data other than atomic weights | `web/data/elements.json` | MIT (the `mendeleev` package) | `mendeleev-MIT.txt` |
+| App icon's Ω (drawn into `web/icons/*.png`) | `web/icons/` | Glyph from Noto Serif Display, SIL Open Font License 1.1 | — |
 | Standard atomic weights | `web/data/elements.json` | Facts published by IUPAC CIAAW (2024); not copyrightable | — |
 
 Code and data ported from Pŷr and Hermēneus come from Metis Aegis's own apps and are released here under

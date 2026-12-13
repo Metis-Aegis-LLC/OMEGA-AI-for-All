@@ -29,15 +29,28 @@ class Busy(Exception):
 class Conductor:
     def __init__(self, cfg):
         self.cfg = cfg
-        self.llm = LLM(cfg.llm.base_url, cfg.llm.api_key, cfg.llm.timeout_s)
-        self.hermes = LLM(cfg.hermes.base_url, cfg.hermes.api_key, cfg.hermes.timeout_s)
-        self.approvals = Approvals(cfg.hermes.base_url, cfg.hermes.api_key, cfg.data / "approvals.jsonl",
-                                   cfg.hermes.approval_timeout_s)
+        self.connect()
         self.runs_dir = cfg.data / "runs"
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.active: str | None = None
         self.task: asyncio.Task | None = None
         self._cancel: set[str] = set()
+
+    def connect(self) -> None:
+        """Clients for the model server and Hermes, from the current settings (again after the setup wizard)."""
+        cfg = self.cfg
+        self.llm = LLM(cfg.llm.base_url, cfg.llm.api_key, cfg.llm.timeout_s)
+        self.hermes = LLM(cfg.hermes.base_url, cfg.hermes.api_key, cfg.hermes.timeout_s)
+        self.approvals = Approvals(cfg.hermes.base_url, cfg.hermes.api_key, cfg.data / "approvals.jsonl",
+                                   cfg.hermes.approval_timeout_s, notify=self._approval_note)
+
+    def _approval_note(self, where: str, text: str) -> None:
+        """An answer to Hermes's question, in the plan's run log (chat questions are only in approvals.jsonl)."""
+        try:
+            if (self.dir(where) / "plan.json").exists():
+                self.log(where, "-", "hermes", text)
+        except ValueError:
+            pass
 
     # ---- files -------------------------------------------------------------------------
 

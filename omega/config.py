@@ -57,6 +57,8 @@ class Config:
     # Optional HTTPS: browsers only allow the microphone (Say it, Talk, dictation) on a secure page.
     tls_cert: str = ""
     tls_key: str = ""
+    # The person said yes to an https address for phones: OMEGA runs `tailscale serve` while it runs.
+    phone_https: bool = False
     data_dir: str = "~/.local/share/omega"
     step_retries: int = 1
     # How much of an earlier step's output a later step sees inline. Longer outputs are cut, and the
@@ -85,6 +87,9 @@ class Config:
     # Per-model request fields for thinking off / low / on. "default" applies to models not listed.
     # llama.cpp's Qwen templates take a top-level reasoning_effort; Gemma ignores it.
     thinking: dict = field(default_factory=dict)
+    # Where these settings live, and whether that file was missing (then the setup wizard shows).
+    source: Path = field(default_factory=lambda: config_path(), repr=False)
+    first_run: bool = False
 
     @property
     def data(self) -> Path:
@@ -101,11 +106,24 @@ def _fill(cls, raw: dict | None):
     return obj
 
 
+def config_path(path: str | os.PathLike | None = None) -> Path:
+    """config.yaml: the given path, else OMEGA_CONFIG, else the one beside the code."""
+    return Path(path or os.environ.get("OMEGA_CONFIG") or ROOT / "config.yaml").expanduser()
+
+
+def reload_into(cfg: Config) -> None:
+    """Read config.yaml again into the same object, so everything holding it sees the new settings."""
+    new = load(cfg.source)
+    for k, v in vars(new).items():
+        setattr(cfg, k, v)
+
+
 def load(path: str | os.PathLike | None = None) -> Config:
-    path = Path(path or os.environ.get("OMEGA_CONFIG") or ROOT / "config.yaml")
+    path = config_path(path)
     raw = yaml.safe_load(path.read_text()) if path.exists() else {}
     raw = raw or {}
     cfg = Config()
+    cfg.source, cfg.first_run = path, not path.exists()
     for k, v in raw.items():
         if k == "llm":
             cfg.llm = _fill(LLM, v)
@@ -115,6 +133,6 @@ def load(path: str | os.PathLike | None = None) -> Config:
             cfg.search = _fill(Search, v)
         elif k == "figures":
             cfg.figures = _fill(Figures, v)
-        elif hasattr(cfg, k):
+        elif hasattr(cfg, k) and k not in ("source", "first_run"):
             setattr(cfg, k, v)
     return cfg
