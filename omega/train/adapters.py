@@ -277,6 +277,8 @@ class LlamaFactory(Adapter):
         return p
 
     def command(self, config, run_dir):
+        if (self.info().get("torch_plan") or {}).get("device") == "cpu":
+            return [str(self.python), str(RUNNERS / "lf_cpu.py"), str(config)]   # float32: see lf_cpu.py
         return [str(E.venv_bin(self.venv, "llamafactory-cli")), "train", str(config)]
 
     def env(self, job):

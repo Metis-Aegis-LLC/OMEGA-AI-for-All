@@ -298,3 +298,13 @@ def test_small_models_need_less_overhead():
     assert R.need_gib(1.7, "qlora") == 4.2 and R.need_gib(8, "lora") == 21.0
     assert R.need_gib(0.135, "lora") == 1.6
     assert R.max_size(3.0, "lora") == 0.36    # an 8 GB Mac can still train a small model
+
+
+def test_llamafactory_on_cpu_loads_in_float32(tmp_path, monkeypatch):
+    lf = A.get("llamafactory", tmp_path)
+    monkeypatch.setattr(lf, "info", lambda: {"torch_plan": {"device": "cpu"}})
+    cmd = lf.command(tmp_path / "c.yaml", tmp_path)
+    assert cmd[1].endswith("lf_cpu.py") and cmd[2].endswith("c.yaml")
+    assert lf.env({})["OMP_NUM_THREADS"].isdigit()
+    monkeypatch.setattr(lf, "info", lambda: {"torch_plan": {"device": "rocm", "gfx": "gfx1151"}})
+    assert "llamafactory-cli" in lf.command(tmp_path / "c.yaml", tmp_path)[0]

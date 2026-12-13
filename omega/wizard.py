@@ -304,7 +304,10 @@ async def llama_release() -> dict | None:
     if not want:
         return None
     async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as c:
-        r = await c.get(LLAMA_RELEASES, headers={"Accept": "application/vnd.github+json"})
+        headers = {"Accept": "application/vnd.github+json"}
+        if os.environ.get("GITHUB_TOKEN"):   # only where one is set (CI): GitHub allows 60 anonymous calls an hour
+            headers["Authorization"] = f"Bearer {os.environ['GITHUB_TOKEN']}"
+        r = await c.get(LLAMA_RELEASES, headers=headers)
     r.raise_for_status()
     for rel in r.json():
         for a in rel.get("assets", []):

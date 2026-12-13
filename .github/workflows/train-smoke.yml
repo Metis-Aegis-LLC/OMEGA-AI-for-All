@@ -20,6 +20,7 @@ jobs:
     env:
       HF_HUB_DISABLE_PROGRESS_BARS: "1"
       PYTHONUNBUFFERED: "1"
+      GITHUB_TOKEN: ${{ github.token }}   # the llama.cpp release lookup; runners share an anonymous rate limit
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
