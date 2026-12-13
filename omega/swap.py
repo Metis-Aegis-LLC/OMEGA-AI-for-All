@@ -217,6 +217,7 @@ class Swapper:
         self.current = name
         asyncio.get_running_loop().create_task(self._watch(name, self.proc))
         check = m.get("checkEndpoint", "/health")
+        last = "no answer yet"
         async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
             while time.time() - t0 < self.health_timeout:
                 if self.proc is None or self.proc.poll() is not None:
@@ -227,14 +228,15 @@ class Swapper:
                     r = await client.get(f"http://127.0.0.1:{self.port}{check}")
                     if r.status_code == 200:
                         break
-                except httpx.HTTPError:
-                    pass
+                    last = f"HTTP {r.status_code} from {check}"
+                except httpx.HTTPError as e:
+                    last = f"{type(e).__name__} {e}".strip()
                 await asyncio.sleep(0.5)
             else:
                 await self.unload("health check timed out")
                 tail = Path(log.name).read_text(encoding="utf-8", errors="replace")[-600:].strip()
-                raise SwapError(504, f"{name} did not become healthy in {self.health_timeout:.0f} s"
-                                     + (f"; its log ends: {tail}" if tail else ""))
+                raise SwapError(504, f"{name} did not become healthy in {self.health_timeout:.0f} s "
+                                     f"(last check: {last[:200]})" + (f"; its log ends: {tail}" if tail else ""))
         self.loaded_at = time.time()
         self.load_seconds[name] = round(self.loaded_at - t0, 1)
         self.note(f"loaded {name} in {self.load_seconds[name]} s; MemAvailable {mem_available_mib()} MiB")
