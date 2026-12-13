@@ -317,3 +317,17 @@ details.tools div { font: 12.5px/1.6 ui-monospace, "JetBrains Mono", monospace; 
   .calc { max-width: none; }
 }
 .hint.center { text-align: center; }
+
+/* Hermes approval questions */
+.card.ask { border: 2px solid var(--warn); background: var(--warn-soft); margin: 8px 0; padding: 14px 16px; }
+.card.ask.answered { border-color: var(--line); background: var(--surface); }
+.ask-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ask-head .spacer, .ask-head .pill { margin-left: auto; }
+.ask-cmd { white-space: pre-wrap; word-break: break-all; font-size: 14px; margin: 10px 0 6px; padding: 10px;
+  background: var(--surface-solid); border: 1px solid var(--line); border-radius: 10px; max-height: 12em; overflow: auto; }
+.ask-why { margin: 0 0 10px; font-size: 14px; color: var(--muted); }
+.ask-choices { display: flex; gap: 8px; flex-wrap: wrap; }
+.ask-choices .btn { min-height: 44px; }
+.ask-note { margin: 8px 0 0; }
+.refused { border-left: 4px solid var(--error); background: var(--error-soft); padding: 8px 12px; border-radius: 8px;
+  margin: 8px 0; font-size: 14px; white-space: pre-wrap; }

@@ -10,7 +10,8 @@ import httpx
 
 @dataclass
 class Chunk:
-    kind: str  # "text", "thinking", or "event" (a non-standard SSE event, e.g. Hermes tool progress)
+    kind: str  # "text", "thinking", "event" (a non-standard SSE event, e.g. Hermes tool progress),
+               # or "session" (Hermes's session id, from its reply header)
     text: str
     event: str = ""
 
@@ -37,6 +38,8 @@ class LLM:
                 if resp.status_code >= 400:
                     detail = (await resp.aread()).decode(errors="replace")[:500]
                     raise RuntimeError(f"{model}: HTTP {resp.status_code} {detail}")
+                if resp.headers.get("X-Hermes-Session-Id"):
+                    yield Chunk("session", resp.headers["X-Hermes-Session-Id"])
                 event = ""
                 async for line in resp.aiter_lines():
                     if not line:

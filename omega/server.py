@@ -225,15 +225,26 @@ def create_app(cfg=None) -> FastAPI:
                 elif mode == "agent":
                     if not cfg.hermes.enabled:
                         raise RuntimeError("Hermes Agent is turned off in config.yaml")
-                    text = []
-                    async for ch in conductor.hermes.stream(cfg.hermes.model, messages):
-                        if ch.kind == "text":
-                            text.append(ch.text)
-                            yield sse({"type": "text", "text": ch.text})
-                        elif ch.kind == "thinking":
-                            yield sse({"type": "thinking", "text": ch.text})
-                        elif ch.kind == "event":
-                            yield sse({"type": "tool", "text": tool_line(ch)})
+                    text, t0, session, place = [], time.time(), "", f"chat-{secrets.token_hex(4)}"
+                    try:
+                        async for ch in conductor.hermes.stream(cfg.hermes.model, messages):
+                            if ch.kind == "text":
+                                text.append(ch.text)
+                                yield sse({"type": "text", "text": ch.text})
+                            elif ch.kind == "thinking":
+                                yield sse({"type": "thinking", "text": ch.text})
+                            elif ch.kind == "session":
+                                session = ch.text
+                            elif ch.kind == "event" and ch.event == "approval.request":
+                                card = conductor.approvals.ask(ch.text, place)
+                                if card:
+                                    yield sse({"type": "approval", "card": card})
+                            elif ch.kind == "event":
+                                yield sse({"type": "tool", "text": tool_line(ch)})
+                    finally:
+                        conductor.approvals.close(place)
+                    for refusal in await conductor.approvals.refusals(session, t0, place):
+                        yield sse({"type": "refused", "text": refusal})
                 else:
                     sys_text = P.chat_system(cfg.assistant_name, cfg.models)
                     if system_extra:
@@ -326,16 +337,32 @@ def create_app(cfg=None) -> FastAPI:
             raise HTTPException(404)
         return FileResponse(p)
 
+    @app.post("/api/approvals/{request_id}")
+    async def approve(request_id: str, body: dict):
+        """The person's answer to one of Hermes's questions, passed straight to Hermes."""
+        try:
+            return await conductor.approvals.answer(request_id, str(body.get("choice") or ""))
+        except LookupError as e:
+            raise HTTPException(410, str(e))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        except (RuntimeError, httpx.HTTPError) as e:
+            raise HTTPException(502, _short(e))
+
     @app.get("/api/runs/{run_id}/events")
     async def events(run_id: str, request: Request):
         """Tails run.log and reports status changes until the run ends."""
         base = conductor.dir(run_id)
 
         async def gen():
-            pos, last = 0, None
+            pos, last, shown = 0, None, set()
             while True:
                 if await request.is_disconnected():
                     break
+                for card in conductor.approvals.for_place(run_id):
+                    if card["id"] not in shown:
+                        shown.add(card["id"])
+                        yield sse({"type": "approval", "card": card})
                 log = base / "run.log"
                 if log.exists():
                     with open(log) as f:

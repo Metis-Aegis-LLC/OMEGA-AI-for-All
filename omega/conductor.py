@@ -14,6 +14,7 @@ from pathlib import Path
 
 from . import prompts as P
 from .figures import FIGURE_RULES, extract_code, render
+from .approvals import Approvals
 from .llm import LLM, Chunk
 from .pyr import search as pyr_search
 
@@ -30,6 +31,8 @@ class Conductor:
         self.cfg = cfg
         self.llm = LLM(cfg.llm.base_url, cfg.llm.api_key, cfg.llm.timeout_s)
         self.hermes = LLM(cfg.hermes.base_url, cfg.hermes.api_key, cfg.hermes.timeout_s)
+        self.approvals = Approvals(cfg.hermes.base_url, cfg.hermes.api_key, cfg.data / "approvals.jsonl",
+                                   cfg.hermes.approval_timeout_s)
         self.runs_dir = cfg.data / "runs"
         self.runs_dir.mkdir(parents=True, exist_ok=True)
         self.active: str | None = None
@@ -268,9 +271,26 @@ class Conductor:
 
         if step["type"] == "hermes":
             self.log(run_id, label, "hermes", "Handing the step to Hermes Agent")
-            return await self.hermes.complete(self.cfg.hermes.model, [{"role": "user", "content": user}],
-                                              headers={"X-Hermes-Session-Id": f"omega-{run_id}-{step['n']}"},
-                                              on_progress=progress)
+            t0, session = time.time(), {"id": ""}
+
+            async def hermes_progress(ch: Chunk):
+                if ch.kind == "session":
+                    session["id"] = ch.text
+                elif ch.kind == "event" and ch.event == "approval.request":
+                    card = self.approvals.ask(ch.text, run_id)
+                    if card:
+                        self.log(run_id, label, "hermes", f"Hermes asks before running: {card['command'][:160]} "
+                                 f"({card['reason']}). Waiting for your answer above.")
+                else:
+                    await progress(ch)
+            try:
+                return await self.hermes.complete(self.cfg.hermes.model, [{"role": "user", "content": user}],
+                                                  headers={"X-Hermes-Session-Id": f"omega-{run_id}-{step['n']}"},
+                                                  on_progress=hermes_progress)
+            finally:
+                self.approvals.close(run_id)
+                for text in await self.approvals.refusals(session["id"], t0, run_id):
+                    self.log(run_id, label, "hermes", f"Hermes refused: {text[:240]}")
 
         if step["type"] == "search":
             async def note(msg: str):

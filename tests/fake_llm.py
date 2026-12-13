@@ -19,6 +19,8 @@ CALLS: list[dict] = []
 # What the fake answers on omega-swap's /running; None means it acts like a plain server without one.
 RUNNING: dict | None = None
 CLEARED: list[str] = []
+# Hermes approval questions the fake asked, and the answers it got (run id -> the posted body).
+ANSWERS: dict[str, dict] = {}
 
 PLAN = {
     "title": "Pendulum check",
@@ -130,21 +132,54 @@ def make_app() -> FastAPI:
         CLEARED.append("(unload)")
         return {"ok": True}
 
+    @app.post("/hermes/v1/runs/{run_id}/approval")
+    async def approval(run_id: str, request: Request):
+        body = await request.json()
+        if set(body) != {"choice", "request_id", "execution_generation"}:  # Hermes 0.23's strict shape
+            return JSONResponse({"error": {"code": "invalid_params"}}, status_code=400)
+        ANSWERS[run_id] = body
+        return {"run_id": run_id, "status": "resolved"}
+
+    @app.get("/hermes/api/sessions/{session_id}/messages")
+    async def session_messages(session_id: str):
+        refusals = {"fake-format": "BLOCKED (hardline): format filesystem (mkfs). This command is on the "
+                                    "unconditional blocklist and cannot be executed via the agent."}
+        msgs = [{"role": "tool", "timestamp": time.time(), "content": json.dumps({"output": "", "error": refusals[session_id]})}] \
+            if session_id in refusals else []
+        return {"object": "list", "data": msgs}
+
     async def completions(request: Request):
         body = await request.json()
         path = request.url.path
         CALLS.append({"model": body["model"], "path": path, "t": time.time(), "messages": body["messages"]})
         text = reply_for(body["model"], body["messages"], path)
+        last = str(body["messages"][-1]["content"])
+        run_id = f"chatcmpl-{len(CALLS)}"
 
         async def gen():
             if path.startswith("/hermes"):
                 yield "data: " + json.dumps({"object": "hermes.tool.progress", "tool": "write_file", "preview": "notes.md"}) + "\n\n"
+            if path.startswith("/hermes") and "risky" in last:
+                ask = {"event": "approval.request", "run_id": run_id, "request_id": f"req-{run_id}", "execution_generation": 1,
+                       "command": "rm -rf build/", "description": "recursive delete", "choices": ["once", "session", "always", "deny"]}
+                yield "event: approval.request\ndata: " + json.dumps(ask) + "\n\n"
+                for _ in range(100):
+                    if run_id in ANSWERS:
+                        break
+                    await asyncio.sleep(0.05)
+                ok = ANSWERS.get(run_id, {}).get("choice") in ("once", "session", "always")
+                text_out = "Ran it." if ok else "Did not run it."
+                yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"delta": {"content": text_out}}]}) + "\n\n"
+                yield "data: [DONE]\n\n"
+                return
             yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"delta": {"reasoning_content": "thinking..."}}]}) + "\n\n"
             for i in range(0, len(text), 40):
                 await asyncio.sleep(float(os.environ.get("FAKE_DELAY", "0")))
                 yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"delta": {"content": text[i:i + 40]}}]}) + "\n\n"
             yield "data: [DONE]\n\n"
-        return StreamingResponse(gen(), media_type="text/event-stream")
+        session = "fake-format" if "format" in last else f"fake-{len(CALLS)}"
+        return StreamingResponse(gen(), media_type="text/event-stream",
+                                 headers={"X-Hermes-Session-Id": session} if path.startswith("/hermes") else {})
 
     @app.post("/v1/images/generations")
     async def images(request: Request):

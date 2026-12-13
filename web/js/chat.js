@@ -29,6 +29,8 @@
   C.newChat = newChat;
 
   // ---- rendering ---------------------------------------------------------------------------------
+  const ASKED = { once: 'allowed once', session: 'allowed for this session', always: 'always allowed', deny: 'denied',
+    timeout: 'no answer (treated as no)', gone: 'Hermes stopped waiting' };
   function msgCard(m, i) {
     const legacy = !m.error && m.role === 'assistant' && /\*Something went wrong: ([^*]+)\*$/.exec(m.content || '');
     if (legacy) m = { ...m, error: legacy[1], content: m.content.slice(0, legacy.index).trim() };
@@ -42,6 +44,8 @@
       (m.images?.length ? `<div class="thumbs">${m.images.map((u) => `<img src="${u}" alt="Attached picture">`).join('')}</div>` : '') +
       (m.files?.length ? `<div class="file-chips">${m.files.map((f) => `<span class="pill">📄 ${esc(f.name)}</span>`).join('')}</div>` : '') +
       `<div class="md">${m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : md(m.content)}</div>` +
+      (m.asks?.length ? `<details class="thinking tools"><summary>Hermes asked ${m.asks.length === 1 ? 'once' : m.asks.length + ' times'} before running a command</summary><div>${m.asks.map((a) => `${esc(a.command)}\n  → ${esc(ASKED[a.answer] || 'no answer (treated as no)')}`).join('\n')}</div></details>` : '') +
+      (m.refused?.length ? m.refused.map((t) => `<div class="refused"><strong>Hermes refused:</strong> ${esc(t)}</div>`).join('') : '') +
       (m.figure ? `<img class="figure" src="${m.figure}${O.keyQ()}" alt="Figure">` : '') +
       (m.picture ? `<img class="figure picture" src="/api/images/${m.picture}.png${O.keyQ()}" alt="${esc(m.prompt || 'Picture')}">` : '') +
       (m.figureError ? `<p class="progress-note">The figure code failed: ${esc(m.figureError)}</p>` : '') +
@@ -221,6 +225,12 @@
         }
         else if (ev.type === 'thinking') { reply.thinking += ev.text; note.textContent = 'Thinking…'; }
         else if (ev.type === 'tool') { reply.tools.push(ev.text); note.textContent = `Hermes: ${ev.text}`; }
+        else if (ev.type === 'approval') {
+          const ask = { command: ev.card.command, reason: ev.card.reason, answer: '' };
+          (reply.asks ||= []).push(ask); note.textContent = 'Hermes is waiting for your answer…';
+          body.querySelector('.md').before(O.approvalCard(ev.card, (choice) => { ask.answer = choice; }));
+        }
+        else if (ev.type === 'refused') (reply.refused ||= []).push(ev.text);
         else if (ev.type === 'progress') note.textContent = ev.text + '…';
         else if (ev.type === 'search') { reply.search = ev.result; reply.content = ev.result.answer; }
         else if (ev.type === 'figure') reply.figure = ev.url;
@@ -307,6 +317,7 @@
     lockEl.querySelector('#cancel-run').onclick = () => O.post(`/api/runs/${runId}/cancel`)
       .then(() => O.toast('Cancelling after the current step…')).catch((e) => O.toast(O.explain(e.message).title));
     const ticker = lockEl.querySelector('#ticker');
+    const asksEl = el('<div class="asks"></div>'); ticker.before(asksEl);
     const es = new EventSource(`/api/runs/${runId}/events${O.keyQ()}`);
     es.onmessage = async (e) => {
       const ev = JSON.parse(e.data);
@@ -320,6 +331,9 @@
         const m = C.messages.find((x) => x.plan && x.plan.run_id === runId);
         if (m) { m.plan.status = ev.status; ev.steps.forEach((st, i) => { if (m.plan.steps[i]) m.plan.steps[i].status = st; }); }
         const pc = feed.querySelector(`.plan[data-run="${runId}"]`); if (pc && m) pc.replaceWith(planCard(m.plan));
+      } else if (ev.type === 'approval') {
+        asksEl.append(O.approvalCard(ev.card));
+        O.toast('Hermes is asking before it runs a command');
       } else if (ev.type === 'end') { es.close(); await finishRun(runId); }
     };
   }

@@ -222,7 +222,7 @@ def test_calendar_export_has_due_tasks_and_quizzes(client):
     body = r.text
     assert body.startswith("BEGIN:VCALENDAR\r\n") and body.endswith("END:VCALENDAR\r\n")
     assert "DTSTART;VALUE=DATE:20261231" in body and "DTEND;VALUE=DATE:20270101" in body
-    assert "SUMMARY:Buy chalk\\, string\; and a weight" in body
+    assert r"SUMMARY:Buy chalk\, string\; and a weight" in body
     assert body.count("BEGIN:VEVENT") == 1
     assert all(len(line.encode()) <= 75 for line in body.split("\r\n"))
 
@@ -281,3 +281,32 @@ def test_two_picture_models_quality_and_fast(client, cfg):
     fast = client.post("/api/images", json={"prompt": "a cat", "model": "image-fast"}).json()
     assert fast["model"] == "image-fast" and fake_llm.CALLS[-1]["model"] == "image-fast"
     assert client.post("/api/images", json={"prompt": "a cat", "model": "chat"}).status_code == 422
+
+
+def test_hermes_questions_are_passed_on_and_answered(client, cfg):
+    """Hermes's approval.request becomes a card; the answer goes back in Hermes's exact shape and is logged."""
+    seen = []
+    with client.stream("POST", "/api/chat", json={"messages": [{"role": "user", "content": "do the risky thing"}],
+                                                  "mode": "agent"}) as r:
+        for line in r.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            ev = json.loads(line[5:])
+            seen.append(ev)
+            if ev["type"] == "approval":
+                card = ev["card"]
+                assert card["command"] == "rm -rf build/" and card["reason"] == "recursive delete"
+                assert [c["choice"] for c in card["choices"]] == ["once", "session", "always", "deny"]
+                assert client.post(f"/api/approvals/{card['id']}", json={"choice": "nonsense"}).status_code == 422
+                assert client.post(f"/api/approvals/{card['id']}", json={"choice": "deny"}).status_code == 200
+                assert client.post(f"/api/approvals/{card['id']}", json={"choice": "once"}).status_code == 410
+    assert "".join(e["text"] for e in seen if e["type"] == "text") == "Did not run it."
+    assert list(fake_llm.ANSWERS.values())[-1] == {"choice": "deny", "request_id": card["id"], "execution_generation": 1}
+    log = [json.loads(l) for l in (cfg.data / "approvals.jsonl").read_text().splitlines()]
+    assert [e["event"] for e in log[-2:]] == ["asked", "answered"] and log[-1]["choice"] == "deny"
+
+
+def test_hermes_refusals_are_shown(client):
+    ev = events(client.post("/api/chat", json={"messages": [{"role": "user", "content": "format the disk"}], "mode": "agent"}))
+    refused = [e["text"] for e in ev if e["type"] == "refused"]
+    assert len(refused) == 1 and refused[0].startswith("BLOCKED (hardline)")
