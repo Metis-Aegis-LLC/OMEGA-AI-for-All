@@ -115,6 +115,7 @@ def main() -> int:
         say("machine:", hw["os"], hw["arch"], "|", hw["kind"], "|", g["name"] if g else "no GPU", "| memory for training ≈",
             o["memory_gib"], "GB")
         say("recommended:", rec["backend"], "-", rec["why"])
+        say("cpus:", os.cpu_count(), "usable:", len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else "?")
         b = rec["backends"][a.backend]
         if not b["ok"]:
             sys.exit(f"{a.backend} can't run here: {b['why']}")

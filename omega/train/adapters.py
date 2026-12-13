@@ -16,6 +16,7 @@ Unsloth Studio (AGPL-3.0) is never installed or used.
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -123,6 +124,11 @@ class Adapter:
                # Unsloth compiles helper modules once; keep them with the trainer, shared by every run.
                "UNSLOTH_COMPILE_LOCATION": str(self.root / "unsloth_compiled_cache")}
         plan = self.info().get("torch_plan") or {}
+        if plan.get("device") == "cpu" and "OMP_NUM_THREADS" not in os.environ:
+            # Only the CPUs this process may use (containers and CI often allow fewer than the machine has);
+            # more threads than that makes CPU training many times slower.
+            usable = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+            out["OMP_NUM_THREADS"] = out["MKL_NUM_THREADS"] = str(max(1, usable))
         if plan.get("device") == "rocm" and plan.get("gfx") in ("gfx1101", "gfx1102", "gfx1150", "gfx1151", "gfx1200"):
             out["TORCH_ROCM_AOTRITON_ENABLE_EXPERIMENTAL"] = "1"  # LLaMA-Factory's README: fast attention on these
         return out
