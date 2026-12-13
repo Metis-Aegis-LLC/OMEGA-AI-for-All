@@ -1,6 +1,7 @@
 """A fake model server process for omega-swap tests: fake_model_proc.py PORT NAME [crash_after]."""
 import json
 import os
+import socketserver
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -52,5 +53,13 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(out)
 
 
+class Server(ThreadingHTTPServer):
+    def server_bind(self):
+        # Skip HTTPServer's reverse-DNS lookup (socket.getfqdn), which can hang for many seconds on macOS.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "127.0.0.1", self.server_address[1]
+
+
+srv = Server(("127.0.0.1", PORT), H)
 print(f"fake {NAME} listening on 127.0.0.1:{PORT}", flush=True)
-ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()
+srv.serve_forever()
