@@ -196,7 +196,7 @@
     const userMsg = { role: 'user', content: text, mode: C.mode, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) };
     C.messages.push(userMsg); feed.append(msgCard(userMsg, C.messages.length - 1));
     const drawWhat = C.mode === 'chat' && S.state?.image_model ? (/^\/draw\s+([\s\S]+)/i.exec(text) || [])[1]?.trim() : '';
-    const reply = { role: 'assistant', content: '', thinking: '', mode: C.mode, model: C.mode === 'agent' ? 'hermes' : drawWhat ? S.state.image_model : C.model, tools: [] };
+    const reply = { role: 'assistant', content: '', thinking: '', mode: C.mode, model: C.mode === 'agent' ? 'hermes' : drawWhat ? O.pictureModel() : C.model, tools: [] };
     const card = msgCard(reply, -1); feed.append(card); feed.scrollTop = feed.scrollHeight;
     const body = card.querySelector('.body');
     const note = el(`<p class="progress-note">${C.mode === 'agent' ? 'Handing it to Hermes…' : 'Loading the model…'}</p>`); body.prepend(note);

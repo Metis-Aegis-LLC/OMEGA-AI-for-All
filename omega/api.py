@@ -584,6 +584,9 @@ def setup(app, cfg, conductor, data):
         if not prompt:
             raise HTTPException(422, "Say what to draw.")
         size = body.get("size") or cfg.image_size
+        model = body.get("model") or cfg.image_model
+        if model not in cfg.picture_models():
+            raise HTTPException(422, f"{model} is not one of OMEGA's picture models.")
         if size not in IMAGE_SIZES:
             raise HTTPException(422, f"Size must be one of {', '.join(IMAGE_SIZES)}.")
         if drawing.locked():
@@ -591,11 +594,11 @@ def setup(app, cfg, conductor, data):
         async with drawing:
             t0 = time.time()
             try:
-                png = await conductor.llm.image(cfg.image_model, prompt, size)
+                png = await conductor.llm.image(model, prompt, size)
             except Exception as e:
                 raise HTTPException(502, f"the picture model didn't draw it: {e}")
             source = body.get("source") if isinstance(body.get("source"), dict) else {}
-            doc = images.put({"prompt": prompt, "size": size, "model": cfg.image_model, "seconds": round(time.time() - t0),
+            doc = images.put({"prompt": prompt, "size": size, "model": model, "seconds": round(time.time() - t0),
                               "source": {k: str(v)[:80] for k, v in source.items() if k in ("lesson", "phrase", "chat")}})
             (images.dir / f"{doc['id']}.png").write_bytes(png_without_text(png))
             return doc

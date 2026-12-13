@@ -272,3 +272,12 @@ def test_saved_pictures_carry_no_generation_text():
     assert b"/home/" not in clean and b"parameters" not in clean
     assert b"IHDR" in clean and b"IDAT" in clean and clean.endswith(chunk(b"IEND", b""))
     assert png_without_text(b"not a png") == b"not a png"
+
+
+def test_two_picture_models_quality_and_fast(client, cfg):
+    cfg.image_model, cfg.image_models = "image", {"image": "Quality", "image-fast": "Fast"}
+    assert client.get("/api/state").json()["image_models"] == {"image": "Quality", "image-fast": "Fast"}
+    assert client.post("/api/images", json={"prompt": "a cat"}).json()["model"] == "image"
+    fast = client.post("/api/images", json={"prompt": "a cat", "model": "image-fast"}).json()
+    assert fast["model"] == "image-fast" and fake_llm.CALLS[-1]["model"] == "image-fast"
+    assert client.post("/api/images", json={"prompt": "a cat", "model": "chat"}).status_code == 422

@@ -4,9 +4,14 @@
 (() => {
   const O = window.O, S = O.S, $ = O.$, esc = O.esc, el = O.el;
   const root = $('#view-pictures');
-  const SIZES = [['768x768', 'Square · about a minute'], ['1024x1024', 'Large square · about 2½ minutes'],
-    ['768x1024', 'Portrait'], ['1024x768', 'Landscape'], ['512x512', 'Small · quickest']];
+  const SIZES = [['768x768', 'Square'], ['1024x1024', 'Large square (about twice as long)'],
+    ['768x1024', 'Portrait'], ['1024x768', 'Landscape'], ['512x512', 'Small (quickest)']];
   const P = { busy: false, last: '' };
+  /** The picture model to use: the one last picked on the Pictures page, else the default. */
+  O.pictureModel = () => {
+    const all = S.state?.image_models || {}, pick = localStorage.getItem('omega.picmodel');
+    return pick && pick in all ? pick : S.state?.image_model;
+  };
   const src = (d) => `/api/images/${d.id}.png${O.keyQ()}`;
 
   /** Draw one picture. Resolves to the saved picture. While it draws, the chat model is unloaded. */
@@ -14,7 +19,7 @@
     if (!S.state?.image_model) throw new Error('No picture model is set up (image_model in config.yaml).');
     if (P.busy) throw new Error('Already drawing a picture; this one can start when it finishes.');
     P.busy = true; O.Living.set('working');
-    try { return await O.post('/api/images', { prompt, size: opts.size, source: opts.source }); }
+    try { return await O.post('/api/images', { prompt, size: opts.size, model: opts.model || O.pictureModel(), source: opts.source }); }
     finally { P.busy = false; if (O.view === 'pictures') O.Living.set('learn'); }
   };
   O.pictureUrl = src;
@@ -36,16 +41,20 @@
     }
     const list = await O.api('/api/images').catch(() => []);
     const size = localStorage.getItem('omega.picsize') || S.state.image_size || '768x768';
+    const models = Object.entries(S.state.image_models || {});
     root.innerHTML = `<div class="page">
       <div class="card hero"><h2>Draw a picture</h2>
-        <p class="hint">Drawn here on the node by “${esc(S.state.image_model)}”. While it draws, the chat model steps aside; your next chat brings it back (about 15 seconds).</p>
+        <p class="hint">Drawn here on the node. While it draws, the chat model steps aside; your next chat brings it back (about 15 seconds).</p>
         <textarea id="p-prompt" rows="3" placeholder="Describe it: what's in it, where, the light, the style. e.g. a ginger cat floating in the space station, Earth in the window">${esc(P.last)}</textarea>
-        <div class="actions"><select id="p-size" aria-label="Size">${SIZES.map(([v, label]) => `<option value="${v}" ${v === size ? 'selected' : ''}>${label}</option>`).join('')}</select>
+        <div class="actions">${models.length > 1 ? `<select id="p-model" aria-label="Picture model">${models.map(([n, d]) =>
+            `<option value="${esc(n)}" ${n === O.pictureModel() ? 'selected' : ''}>${esc(d || n)}</option>`).join('')}</select>` : ''}
+          <select id="p-size" aria-label="Size">${SIZES.map(([v, label]) => `<option value="${v}" ${v === size ? 'selected' : ''}>${label}</option>`).join('')}</select>
           <button class="btn accent" id="p-go">Draw</button><span class="progress-note" id="p-note"></span></div></div>
       <div class="gal-grid">${list.map((d) => `<button class="gal" data-id="${d.id}" title="${esc(d.prompt)}">
         <img src="${src(d)}" alt="${esc(d.prompt)}" loading="lazy"><span>${esc(d.prompt)}</span></button>`).join('')}</div>
       ${list.length ? '' : '<p class="hint center">Nothing drawn yet.</p>'}</div>`;
     $('#p-size').onchange = (e) => localStorage.setItem('omega.picsize', e.target.value);
+    if ($('#p-model')) $('#p-model').onchange = (e) => localStorage.setItem('omega.picmodel', e.target.value);
     $('#p-go').onclick = go;
     $('#p-prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) go(); });
     O.$$('.gal', root).forEach((b) => { b.onclick = () => view(list.find((d) => d.id === b.dataset.id)); });
@@ -59,7 +68,7 @@
     btn.disabled = true;
     const stop = O.drawTicker(note);
     try {
-      const d = await O.draw(prompt, { size: $('#p-size').value });
+      const d = await O.draw(prompt, { size: $('#p-size').value, model: $('#p-model')?.value });
       stop(); P.last = '';
       if (O.view === 'pictures') { await home(); view(d); }
       else O.toast('Your picture is ready in Pictures.', 5000);

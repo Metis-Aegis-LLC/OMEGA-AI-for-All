@@ -73,6 +73,14 @@ class Config:
     # A picture model in the swapper (an OpenAI-style /v1/images/generations server), e.g. "image". Empty = off.
     image_model: str = ""
     image_size: str = "768x768"
+    # Other picture models to offer beside image_model, as name: short description (e.g. a faster one).
+    image_models: dict = field(default_factory=dict)
+
+    def picture_models(self) -> dict:
+        """Every picture model OMEGA may use, the default first, as name: description."""
+        out = {self.image_model: (self.image_models or {}).get(self.image_model, "")} if self.image_model else {}
+        out.update({k: str(v or "") for k, v in (self.image_models or {}).items() if k != self.image_model})
+        return out
     # Per-model request fields for thinking off / low / on. "default" applies to models not listed.
     # llama.cpp's Qwen templates take a top-level reasoning_effort; Gemma ignores it.
     thinking: dict = field(default_factory=dict)

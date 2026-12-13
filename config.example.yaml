@@ -15,6 +15,10 @@ access_key: ""
 # stable-diffusion.cpp's sd-server with Z-Image-Turbo). It loads like any model, so it swaps out the chat model.
 image_model: ""
 image_size: 768x768
+# More picture models to offer (pick one on the Pictures page), as name: description. For example:
+# image_models:
+#   image: "Quality · Z-Image, best at text"
+#   image-fast: "Fast · FLUX.2 klein"
 
 tls_cert: ""
 tls_key: ""

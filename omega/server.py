@@ -63,7 +63,7 @@ def create_app(cfg=None) -> FastAPI:
         return {"assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
                 "models": cfg.models, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
                 "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models, "hermes_vision": cfg.hermes.enabled and cfg.hermes.sees_pictures,
-                "image_model": cfg.image_model, "image_size": cfg.image_size,
+                "image_model": cfg.image_model, "image_size": cfg.image_size, "image_models": cfg.picture_models(),
                 "version": "0.2"}
 
     @app.get("/api/ping")
@@ -115,10 +115,10 @@ def create_app(cfg=None) -> FastAPI:
         return {"omega": {"ok": True, "assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
                           "active_run": conductor.active, "key_required": bool(cfg.access_key)},
                 "swapper": swap, "models": models, "hermes": hermes,
-                "image": {"name": cfg.image_model, "listed": cfg.image_model in swap.get("models", []),
-                          "loaded": bool(cfg.image_model) and swap.get("current") == cfg.image_model,
-                          "crashed": cfg.image_model in swap.get("crashed", []),
-                          "load_seconds": swap.get("load_seconds", {}).get(cfg.image_model)} if cfg.image_model else None,
+                "images": [{"name": n, "description": d, "default": n == cfg.image_model,
+                            "listed": n in swap.get("models", []), "loaded": swap.get("current") == n,
+                            "crashed": n in swap.get("crashed", []), "load_seconds": swap.get("load_seconds", {}).get(n)}
+                           for n, d in cfg.picture_models().items()],
                 "search": {"sources": sources, "verify": s.verify}, "checked": time.time()}
 
     async def hermes_state() -> dict:
@@ -151,7 +151,7 @@ def create_app(cfg=None) -> FastAPI:
     @app.post("/api/system/models/{name}/clear")
     async def clear_crash(name: str):
         """A person pressed "Allow loading again": clear omega-swap's crash marker. Nothing is loaded here."""
-        if name != cfg.image_model:
+        if name not in cfg.picture_models():
             known_model(name)
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as c:
