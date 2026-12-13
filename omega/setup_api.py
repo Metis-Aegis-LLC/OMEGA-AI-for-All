@@ -2,6 +2,7 @@
 only on this computer; afterwards the routes sit behind the access key like the rest of /api."""
 from __future__ import annotations
 
+import asyncio
 import ipaddress
 import os
 import platform
@@ -44,10 +45,12 @@ def setup(app, cfg, conductor) -> None:
     @r.get("")
     async def info(request: Request):
         local_only(request)
-        m = W.machine(cfg.data)
+        # The slow checks (PowerShell on Windows, `docker info`) run in threads so OMEGA keeps answering.
+        m, docker, servers = await asyncio.gather(asyncio.to_thread(W.machine, cfg.data),
+                                                  asyncio.to_thread(W.docker_state), W.find_servers())
         rec = dict(W.recommend(m["total_gib"]))
         rec["downloaded"] = (models_dir() / Path(rec["url"]).name).exists()
-        return {"machine": m, "recommended": rec, "servers": await W.find_servers(), "docker": W.docker_state(),
+        return {"machine": m, "recommended": rec, "servers": servers, "docker": docker,
                 "hermes": W.hermes_state(), "llama_server": str(W.find_llama_server() or W.find_llama_server(cfg.data / "llama.cpp") or ""),
                 "current": current(), "download": download.state}
 

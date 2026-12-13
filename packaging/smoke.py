@@ -7,15 +7,15 @@ env = {**os.environ, "OMEGA_CONFIG": os.path.join(tmp, "config.yaml"), "OMEGA_DA
        "OMEGA_PORT": "8797"}
 app = subprocess.Popen(sys.argv[1:] + ["--no-browser"], env=env)
 
-def get(path, data=None):
+def get(path, data=None, timeout=60):
     req = urllib.request.Request(f"http://127.0.0.1:8797{path}", data=data, method="POST" if data is not None else "GET")
-    with urllib.request.urlopen(req, timeout=5) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read() or b"{}")
 
 ping = None
 for _ in range(180):
     try:
-        ping = get("/api/ping"); break
+        ping = get("/api/ping", timeout=5); break
     except Exception:
         if app.poll() is not None:
             sys.exit(f"the app exited early with {app.returncode}")
@@ -33,7 +33,7 @@ except subprocess.TimeoutExpired:
     app.kill(); sys.exit("the app didn't stop after Quit")
 time.sleep(2)
 try:
-    get("/api/ping"); sys.exit("OMEGA still answers after Quit")
+    get("/api/ping", timeout=5); sys.exit("OMEGA still answers after Quit")
 except Exception:
     pass
 print("stopped cleanly, exit", app.returncode)
