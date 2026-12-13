@@ -128,4 +128,11 @@ OMEGA sends search queries to Wikipedia, Europe PMC and arXiv (and your SearXNG 
 to Wiktionary, Tatoeba and Wikimedia Commons, and downloads the speech models from GitHub when you ask;
 nothing else leaves the machine. Chats, lessons, notes, tasks and sheets are JSON files in the data folder.
 
-Fonts: Fraunces and DM Sans, under the SIL Open Font License (see `docs/licenses`).
+## License
+
+Omega Lab is free software under the [GNU Affero General Public License v3.0](LICENSE). You may use,
+study, change and share it. If you run a changed version as a service for other people, the AGPL asks you
+to offer them its source too.
+
+The fonts (Fraunces and DM Sans, SIL Open Font License) and the element data (partly MIT) keep their own
+licences; see [`docs/licenses`](docs/licenses/README.md) for every bundled piece.
