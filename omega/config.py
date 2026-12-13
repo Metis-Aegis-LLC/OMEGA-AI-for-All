@@ -120,10 +120,12 @@ def reload_into(cfg: Config) -> None:
 
 def load(path: str | os.PathLike | None = None) -> Config:
     path = config_path(path)
-    raw = yaml.safe_load(path.read_text()) if path.exists() else {}
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
     raw = raw or {}
     cfg = Config()
     cfg.source, cfg.first_run = path, not path.exists()
+    if os.environ.get("OMEGA_DATA") and "data_dir" not in raw:
+        cfg.data_dir = os.environ["OMEGA_DATA"]  # the installed app keeps its data in the system's usual place
     for k, v in raw.items():
         if k == "llm":
             cfg.llm = _fill(LLM, v)

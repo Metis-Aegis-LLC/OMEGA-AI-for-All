@@ -29,7 +29,7 @@ class Approvals:
 
     def _log(self, **entry) -> None:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(self.log_path, "a") as f:
+        with open(self.log_path, "a", encoding="utf-8") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), **entry}) + "\n")
 
     def ask(self, event_text: str, where: str) -> dict | None:

@@ -31,7 +31,7 @@ class Store:
         p = self._path(rid)
         if not p.exists():
             raise KeyError(rid)
-        return json.loads(p.read_text())
+        return json.loads(p.read_text(encoding="utf-8"))
 
     def put(self, doc: dict) -> dict:
         doc.setdefault("id", self.new_id())
@@ -39,7 +39,7 @@ class Store:
         doc["updated"] = time.time()
         p = self._path(doc["id"])
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(p)
         return doc
 
@@ -50,7 +50,7 @@ class Store:
         out = []
         for p in self.dir.glob("*.json"):
             try:
-                out.append(json.loads(p.read_text()))
+                out.append(json.loads(p.read_text(encoding="utf-8")))
             except (OSError, json.JSONDecodeError):
                 continue
         return sorted(out, key=lambda d: -d.get("updated", 0))

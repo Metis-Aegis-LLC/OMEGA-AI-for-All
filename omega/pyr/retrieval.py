@@ -47,7 +47,7 @@ class Retriever:
     async def _cached(self, key: Path, fetch):
         max_age = self.cfg.cache_days * 86400
         if key.exists():
-            data = json.loads(key.read_text())
+            data = json.loads(key.read_text(encoding="utf-8"))
             if time.time() - data.get("retrieved_at", 0) < max_age:
                 return data["items"]
         items = await fetch()
@@ -55,7 +55,7 @@ class Retriever:
         for it in items:
             it.setdefault("retrieved_at", stamp)
         if items:  # an empty answer may be a passing hiccup: don't remember it
-            key.write_text(json.dumps({"retrieved_at": stamp, "items": items}))
+            key.write_text(json.dumps({"retrieved_at": stamp, "items": items}), encoding="utf-8")
         return items
 
     # ---- public --------------------------------------------------------------------------

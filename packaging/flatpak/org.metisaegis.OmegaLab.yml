@@ -1,0 +1,37 @@
+# Flatpak build of Omega Lab (built by .github/workflows/package.yml; a local build, not Flathub's rules:
+# pip downloads during the build).
+# Hermes Agent isn't inside the sandbox: Agent mode uses a Hermes that's already running on this computer.
+app-id: org.metisaegis.OmegaLab
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: omega-lab
+finish-args:
+  - --share=network          # OMEGA, the swapper and Hermes talk over 127.0.0.1; model downloads after a yes
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=dri             # the GPU, for the model server (Vulkan)
+  - --filesystem=home        # trusted folders for Hermes, and the folder picker, see real paths
+  - --talk-name=org.kde.StatusNotifierWatcher   # the tray icon
+modules:
+  - name: python-deps
+    buildsystem: simple
+    build-options:
+      build-args: [--share=network]
+    build-commands:
+      - pip3 install --prefix=/app --no-cache-dir -r requirements.txt pystray
+    sources:
+      - type: file
+        path: ../../requirements.txt
+  - name: omega-lab
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/share/omega-lab
+      - cp -r omega web LICENSE config.example.yaml docs /app/share/omega-lab/
+      - install -Dm755 packaging/flatpak/omega-lab.sh /app/bin/omega-lab
+      - install -Dm644 packaging/linux/org.metisaegis.OmegaLab.desktop /app/share/applications/org.metisaegis.OmegaLab.desktop
+      - install -Dm644 web/icons/icon-512.png /app/share/icons/hicolor/512x512/apps/org.metisaegis.OmegaLab.png
+    sources:
+      - type: dir
+        path: ../..

@@ -52,4 +52,5 @@ class H(BaseHTTPRequestHandler):
             self.wfile.write(out)
 
 
+print(f"fake {NAME} listening on 127.0.0.1:{PORT}", flush=True)
 ThreadingHTTPServer(("127.0.0.1", PORT), H).serve_forever()

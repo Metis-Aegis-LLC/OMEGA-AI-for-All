@@ -110,7 +110,7 @@ class SwapError(Exception):
 
 class Swapper:
     def __init__(self, config_path: Path, state_dir: Path):
-        raw = yaml.safe_load(config_path.read_text()) or {}
+        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
         self.health_timeout = float(raw.get("healthCheckTimeout", 120))
         self.pattern = raw.get("inferencePattern") or INFERENCE_PATTERN
         self.guard_mib = int(raw.get("memoryGuardMiB", 1536))
@@ -198,7 +198,7 @@ class Swapper:
         m = self.models[name]
         if self.marker(name).exists():
             raise SwapError(503, f"{name} crashed earlier and stays down until a person clears it "
-                                 f"({self.marker(name)}): {self.marker(name).read_text().strip()}")
+                                 f"({self.marker(name)}): {self.marker(name).read_text(encoding="utf-8").strip()}")
         others = other_inference(self.pattern, set())
         if others:
             raise SwapError(503, "pre-flight: another inference server is running, stop it first: " + "; ".join(others))
@@ -232,7 +232,9 @@ class Swapper:
                 await asyncio.sleep(0.5)
             else:
                 await self.unload("health check timed out")
-                raise SwapError(504, f"{name} did not become healthy in {self.health_timeout:.0f} s")
+                tail = Path(log.name).read_text(encoding="utf-8", errors="replace")[-600:].strip()
+                raise SwapError(504, f"{name} did not become healthy in {self.health_timeout:.0f} s"
+                                     + (f"; its log ends: {tail}" if tail else ""))
         self.loaded_at = time.time()
         self.load_seconds[name] = round(self.loaded_at - t0, 1)
         self.note(f"loaded {name} in {self.load_seconds[name]} s; MemAvailable {mem_available_mib()} MiB")
@@ -247,7 +249,7 @@ class Swapper:
             if have < self.guard_mib:
                 reason = (f"{time.strftime('%Y-%m-%d %H:%M:%S')} stopped by the memory guard: MemAvailable "
                           f"{have} MiB fell below {self.guard_mib} MiB")
-                self.marker(name).write_text(reason + "\n")
+                self.marker(name).write_text(reason + "\n", encoding="utf-8")
                 self.note(f"{name}: {reason}. It stays down until a person clears {self.marker(name)}")
                 async with self.lock:
                     if self.proc is proc:
@@ -263,7 +265,7 @@ class Swapper:
 
     def _record_crash(self, name: str, code=None) -> None:
         msg = f"{time.strftime('%Y-%m-%d %H:%M:%S')} exit code {code}"
-        self.marker(name).write_text(msg + "\n")
+        self.marker(name).write_text(msg + "\n", encoding="utf-8")
         self.note(f"{name} CRASHED ({msg}). It stays down until a person clears {self.marker(name)}")
         self.proc, self.current, self.port = None, None, 0
 

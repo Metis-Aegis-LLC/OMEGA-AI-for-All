@@ -88,7 +88,7 @@ def gpus() -> list[str]:
         for card in sorted(Path("/sys/class/drm").glob("card[0-9]")):
             v = (card / "device/vendor")
             if v.exists():
-                found.append(vendors.get(v.read_text().strip(), "Graphics"))
+                found.append(vendors.get(v.read_text(encoding="utf-8").strip(), "Graphics"))
     return found
 
 
@@ -98,7 +98,7 @@ def machine(data_dir: Path) -> dict:
     pretty = ""
     if os_name == "Linux":
         try:
-            rel = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text().splitlines() if "=" in l)
+            rel = dict(l.split("=", 1) for l in Path("/etc/os-release").read_text(encoding="utf-8").splitlines() if "=" in l)
             pretty = rel.get("PRETTY_NAME", "").strip('"')
         except OSError:
             pass
@@ -169,7 +169,7 @@ def hermes_state() -> dict:
 def read_env(path: Path) -> dict:
     out = {}
     if path.exists():
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
                 out[k.strip()] = v.strip().strip('"').strip("'")
@@ -300,7 +300,7 @@ def swap_config(path: Path, server: Path, model: Path, ctx: int, need_mib: int) 
     doc = {"healthCheckTimeout": 900,
            "models": {"chat": {"cmd": cmd, "ttl": 0, "minFreeMiB": need_mib}}}
     path.write_text("# Written by the Omega Lab setup wizard. One model, started only when a chat asks for it.\n"
-                    + yaml.safe_dump(doc, sort_keys=False))
+                    + yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
 
 
 # ---- writing the settings -------------------------------------------------------------------------------------

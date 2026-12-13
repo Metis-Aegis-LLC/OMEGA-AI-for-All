@@ -70,6 +70,13 @@ def extract_code(text: str) -> str:
     return (m.group(1) if m else text).strip()
 
 
+def python_cmd(script: Path) -> list[str]:
+    """Python for the figure job: this interpreter, or inside the bundled app the app itself."""
+    if getattr(sys, "frozen", False):
+        return [sys.executable, "--run", "pyscript", str(script)]
+    return [sys.executable, "-I", str(script)]
+
+
 def job_env(work: Path) -> dict:
     """A bare environment for the figure job: no keys or tokens from OMEGA's own environment."""
     env = {"MPLBACKEND": "Agg", "HOME": str(work), "MPLCONFIGDIR": str(work)}
@@ -87,9 +94,9 @@ async def render(code: str, out_png: Path, timeout_s: int = 60, memory_mb: int =
     try:
         script = work / "figure_job.py"
         limits = LIMITS.format(mem=memory_mb * 1024 * 1024, cpu=timeout_s)
-        script.write_text(limits + PRELUDE + "\n" + code + "\n")
+        script.write_text(limits + PRELUDE + "\n" + code + "\n", encoding="utf-8")
         proc = await asyncio.create_subprocess_exec(
-            sys.executable, "-I", str(script), cwd=str(work),
+            *python_cmd(script), cwd=str(work),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             env=job_env(work),
         )

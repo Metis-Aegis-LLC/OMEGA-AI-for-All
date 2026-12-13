@@ -80,7 +80,18 @@ def create_app(cfg=None) -> FastAPI:
                 "models": cfg.models, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
                 "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models, "hermes_vision": cfg.hermes.enabled and cfg.hermes.sees_pictures,
                 "image_model": cfg.image_model, "image_size": cfg.image_size, "image_models": cfg.picture_models(),
-                "version": "0.2"}
+                "version": "0.3", "launched": bool(os.environ.get("OMEGA_LAUNCHED"))}
+
+    @app.post("/api/quit")
+    async def quit_app():
+        """Quit, from Settings: only when the desktop launcher started OMEGA. The launcher sees OMEGA stop and
+        stops the swapper (freeing the model's memory) and Hermes too. Nothing restarts."""
+        if not os.environ.get("OMEGA_LAUNCHED"):
+            raise HTTPException(409, "OMEGA wasn't opened as the app; stop it where it was started.")
+        if conductor.active:
+            raise HTTPException(409, "a plan is running; cancel it or wait, then quit")
+        asyncio.get_running_loop().call_later(0.5, os._exit, 0)
+        return {"ok": True}
 
     @app.get("/api/ping")
     async def ping(request: Request):
@@ -323,7 +334,7 @@ def create_app(cfg=None) -> FastAPI:
         for s in plan["steps"]:
             s["text"] = conductor.read_output(run_id, s)
             s["figure"] = f"/api/runs/{run_id}/files/out/{s['n']}.png" if s["type"] == "figure" and s["status"] == "done" else None
-        plan["readout_text"] = (conductor.dir(run_id) / "out/readout.md").read_text() if plan.get("readout") else ""
+        plan["readout_text"] = (conductor.dir(run_id) / "out/readout.md").read_text(encoding="utf-8") if plan.get("readout") else ""
         return plan
 
     @app.put("/api/runs/{run_id}")
@@ -383,14 +394,14 @@ def create_app(cfg=None) -> FastAPI:
                         yield sse({"type": "approval", "card": card})
                 log = base / "run.log"
                 if log.exists():
-                    with open(log) as f:
+                    with open(log, encoding="utf-8") as f:
                         f.seek(pos)
                         chunk = f.read()
                         pos = f.tell()
                     for line in chunk.splitlines():
                         yield sse({"type": "log", "line": line})
                 try:
-                    plan = json.loads((base / "plan.json").read_text())
+                    plan = json.loads((base / "plan.json").read_text(encoding="utf-8"))
                 except (FileNotFoundError, json.JSONDecodeError):
                     plan = None
                 if plan:

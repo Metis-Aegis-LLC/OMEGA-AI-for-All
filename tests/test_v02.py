@@ -1,5 +1,6 @@
 """v0.2: lessons, speech helpers, sheets, compare, notes, tasks, sessions, chat with pictures."""
 import json
+import os
 import time
 
 import fake_llm
@@ -349,7 +350,8 @@ def test_setup_wizard_first_run_writes_config_and_only_the_listed_hermes_keys(cf
                              "API_SERVER_KEY", "model.provider", "model.base_url", "model.default"}
         assert any(b.endswith(tuple("0123456789")) and ".env.omega-backup-" in b for b in out["backups"])
         assert cfg.first_run is False and cfg.hermes.base_url.endswith(":8650/v1") and cfg.hermes.approval_timeout_s == 120
-        assert (tmp_path / "config.yaml").stat().st_mode & 0o077 == 0
+        if os.name != "nt":  # Windows has no POSIX file modes
+            assert (tmp_path / "config.yaml").stat().st_mode & 0o077 == 0
         # Now a key is needed, like everywhere else
         assert c.get("/api/setup").status_code == 401
         assert c.get("/api/setup", headers={"X-Omega-Key": out["access_key"]}).status_code == 200

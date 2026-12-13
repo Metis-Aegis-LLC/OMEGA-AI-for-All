@@ -55,7 +55,7 @@ def setup(app, cfg, conductor, data):
 
     def prefs() -> dict:
         try:
-            return {**PREFS_DEFAULT, **json.loads(prefs_path.read_text())}
+            return {**PREFS_DEFAULT, **json.loads(prefs_path.read_text(encoding="utf-8"))}
         except (OSError, json.JSONDecodeError):
             return dict(PREFS_DEFAULT)
 
@@ -81,7 +81,7 @@ def setup(app, cfg, conductor, data):
         for k, v in body.items():
             if k in PREFS_DEFAULT and type(v) in (type(PREFS_DEFAULT[k]), int, float, bool, str):
                 p[k] = v
-        prefs_path.write_text(json.dumps(p))
+        prefs_path.write_text(json.dumps(p), encoding="utf-8")
         return p
 
     # ---- chat sessions -------------------------------------------------------------------------

@@ -6,6 +6,7 @@
   const GiB = (mib) => `${(mib / 1024).toFixed(1)} GiB`;
 
   function open(focus) {
+    $('#set-quit').hidden = !S.state?.launched;
     lastFocus = document.activeElement;
     panel.hidden = false; scrim.classList.add('open');
     keyIn.value = S.key;
@@ -226,5 +227,9 @@
   setInterval(() => { if (!document.hidden && panel.hidden && !S.busy) check({ quiet: true }); }, 120000);
 
   O.$$('#set-setup [data-step]').forEach((b) => { b.onclick = () => { close(); O.Wizard.open(+b.dataset.step); }; });
+  $('#quit-app').onclick = async () => {
+    try { await O.post('/api/quit'); document.body.innerHTML = '<main style="padding:40px;font:18px system-ui">Omega Lab has stopped. You can close this tab.</main>'; }
+    catch (e) { O.toast(O.explain(e.message).title || e.message); }
+  };
   O.Settings = { open, close, check, fillPrefs, checkSoon() { clearTimeout(checkTimer); checkTimer = setTimeout(() => check({ quiet: true }), 400); } };
 })();

@@ -1,0 +1,95 @@
+name: package
+
+# Builds the installers and attaches them to this run as artifacts. It does not publish a release:
+# making a GitHub release is a separate, deliberate step.
+on:
+  workflow_dispatch:
+  push:
+    paths: ["packaging/**", ".github/workflows/package.yml", "omega/launch.py"]
+
+env:
+  OMEGA_VERSION: "0.3.0"
+  PYI_COMMON: >-
+    --noconfirm --clean --name "Omega Lab" --paths .
+    --add-data "web:web" --add-data "LICENSE:." --add-data "docs/licenses:docs/licenses"
+    --add-data "config.example.yaml:." --collect-submodules uvicorn --collect-submodules omega
+    --collect-all sherpa_onnx --hidden-import pystray
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: python -m pip install -r requirements.txt -r packaging/requirements-app.txt
+      - name: Bundle
+        shell: bash
+        run: eval pyinstaller $PYI_COMMON --windowed --icon packaging/windows/omega-lab.ico packaging/omega_lab.py
+      - name: Smoke test the bundle
+        run: python packaging/smoke.py "dist/Omega Lab/Omega Lab.exe"
+      - name: Installer
+        run: iscc packaging\windows\omega-lab.iss
+      - uses: actions/upload-artifact@v4
+        with: { name: Omega-Lab-Setup.exe, path: dist/Omega-Lab-Setup.exe }
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: python -m pip install -r requirements.txt -r packaging/requirements-app.txt
+      - name: Bundle
+        run: eval pyinstaller $PYI_COMMON --windowed --icon web/icons/icon-512.png --osx-bundle-identifier org.metisaegis.OmegaLab packaging/omega_lab.py
+      - name: Smoke test the bundle
+        run: python packaging/smoke.py "dist/Omega Lab.app/Contents/MacOS/Omega Lab"
+      - name: Disk image (unsigned)
+        run: |
+          mkdir dmg && cp -R "dist/Omega Lab.app" dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "Omega Lab" -srcfolder dmg -ov -format UDZO "dist/Omega-Lab.dmg"
+      - uses: actions/upload-artifact@v4
+        with: { name: Omega-Lab.dmg, path: dist/Omega-Lab.dmg }
+
+  appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: python -m pip install -r requirements.txt -r packaging/requirements-app.txt
+      - name: Bundle
+        run: eval pyinstaller $PYI_COMMON packaging/omega_lab.py
+      - name: Smoke test the bundle
+        run: python packaging/smoke.py "dist/Omega Lab/Omega Lab"
+      - name: AppImage
+        env: { APPIMAGE_EXTRACT_AND_RUN: "1" }
+        run: |
+          mkdir -p AppDir/usr/bin
+          cp -r "dist/Omega Lab/." AppDir/usr/bin/
+          cp packaging/linux/org.metisaegis.OmegaLab.desktop AppDir/
+          sed -i 's/^Exec=.*/Exec=omega-lab/' AppDir/org.metisaegis.OmegaLab.desktop
+          cp web/icons/icon-512.png AppDir/org.metisaegis.OmegaLab.png
+          printf '#!/bin/sh\nHERE="$(dirname "$(readlink -f "$0")")"\nexec "$HERE/usr/bin/Omega Lab" "$@"\n' > AppDir/AppRun
+          chmod +x AppDir/AppRun
+          curl -sSLo appimagetool https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool AppDir dist/Omega_Lab-x86_64.AppImage
+      - name: Smoke test the AppImage
+        env: { APPIMAGE_EXTRACT_AND_RUN: "1" }
+        run: python packaging/smoke.py dist/Omega_Lab-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with: { name: Omega_Lab-x86_64.AppImage, path: dist/Omega_Lab-x86_64.AppImage }
+
+  flatpak:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: Omega-Lab.flatpak
+          manifest-path: packaging/flatpak/org.metisaegis.OmegaLab.yml
+          cache-key: flatpak-builder-${{ github.sha }}

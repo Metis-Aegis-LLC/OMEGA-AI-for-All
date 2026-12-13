@@ -52,7 +52,7 @@ def setup(app, cfg, conductor) -> None:
                 "current": current(), "download": download.state}
 
     def update_config(**keys) -> None:
-        doc = yaml.safe_load(cfg.source.read_text()) or {} if cfg.source.exists() else {}
+        doc = yaml.safe_load(cfg.source.read_text(encoding="utf-8")) or {} if cfg.source.exists() else {}
         doc.update(keys)
         W.write_omega_config(cfg.source, doc)
         config_mod.reload_into(cfg)
@@ -188,7 +188,7 @@ def setup(app, cfg, conductor) -> None:
 
         doc = {}
         if cfg.source.exists():
-            doc = yaml.safe_load(cfg.source.read_text()) or {}
+            doc = yaml.safe_load(cfg.source.read_text(encoding="utf-8")) or {}
             backups.append(W.backup(cfg.source))
         doc.setdefault("assistant_name", "OMEGA")
         doc["access_key"] = doc.get("access_key") or W.new_key()

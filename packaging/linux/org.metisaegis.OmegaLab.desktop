@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omega Lab
+Comment=A private AI workspace on your own computer
+Exec=omega-lab
+Icon=org.metisaegis.OmegaLab
+Terminal=false
+Categories=Education;Science;Utility;
+StartupNotify=false

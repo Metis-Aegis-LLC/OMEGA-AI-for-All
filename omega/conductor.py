@@ -61,24 +61,24 @@ class Conductor:
         return d
 
     def load(self, run_id: str) -> dict:
-        return json.loads((self.dir(run_id) / "plan.json").read_text())
+        return json.loads((self.dir(run_id) / "plan.json").read_text(encoding="utf-8"))
 
     def save(self, plan: dict) -> None:
         d = self.dir(plan["run_id"])
         tmp = d / "plan.json.tmp"
-        tmp.write_text(json.dumps(plan, indent=2))
+        tmp.write_text(json.dumps(plan, indent=2), encoding="utf-8")
         tmp.replace(d / "plan.json")
 
     def log(self, run_id: str, step: str, model: str, note: str) -> None:
         line = f"{time.strftime('%H:%M:%S')} | {step} | {model} | {note.replace(chr(10), ' ')[:300]}\n"
-        with open(self.dir(run_id) / "run.log", "a") as f:
+        with open(self.dir(run_id) / "run.log", "a", encoding="utf-8") as f:
             f.write(line)
 
     def list_runs(self) -> list[dict]:
         out = []
         for d in sorted(self.runs_dir.iterdir(), reverse=True):
             if (d / "plan.json").exists():
-                p = json.loads((d / "plan.json").read_text())
+                p = json.loads((d / "plan.json").read_text(encoding="utf-8"))
                 out.append({k: p.get(k) for k in ("run_id", "title", "status", "created")})
         return out
 
@@ -100,8 +100,8 @@ class Conductor:
         plan = self.normalize(raw)
         d = self.dir(plan["run_id"])
         (d / "out").mkdir(parents=True, exist_ok=True)
-        (d / "conversation.json").write_text(json.dumps(conversation, indent=2))
-        (d / "spec.md").write_text(self.spec_md(plan))
+        (d / "conversation.json").write_text(json.dumps(conversation, indent=2), encoding="utf-8")
+        (d / "spec.md").write_text(self.spec_md(plan), encoding="utf-8")
         self.save(plan)
         return plan
 
@@ -144,7 +144,7 @@ class Conductor:
         merged = {**plan, **{k: edits[k] for k in ("title", "goal", "done_when", "steps") if k in edits}}
         fresh = self.normalize(merged)
         fresh["run_id"], fresh["created"] = plan["run_id"], plan["created"]
-        (self.dir(run_id) / "spec.md").write_text(self.spec_md(fresh))
+        (self.dir(run_id) / "spec.md").write_text(self.spec_md(fresh), encoding="utf-8")
         self.save(fresh)
         return fresh
 
@@ -247,7 +247,7 @@ class Conductor:
         if not step.get("output"):
             return ""
         p = self.dir(run_id) / step["output"]
-        return p.read_text() if p.exists() else ""
+        return p.read_text(encoding="utf-8") if p.exists() else ""
 
     async def _do_step(self, plan: dict, step: dict) -> bool:
         run_id, label = plan["run_id"], f"{step['n']}/{len(plan['steps'])}"
@@ -259,7 +259,7 @@ class Conductor:
             try:
                 text = await self._execute(plan, step, label)
                 path = f"out/{step['n']}.md"
-                (self.dir(run_id) / path).write_text(text)
+                (self.dir(run_id) / path).write_text(text, encoding="utf-8")
                 step.update(status="done", output=path, finished=time.time())
                 self.save(plan)
                 self.log(run_id, label, step["model"], f"Done in {int(step['finished'] - step['started'])} s, {len(text)} characters")
@@ -310,7 +310,7 @@ class Conductor:
                 self.log(run_id, label, step["model"], msg)
             result = await pyr_search.search(step["prompt"], self.llm, step["model"], self.cfg.search,
                                              self.cfg.data / "cache", note)
-            (self.dir(run_id) / f"out/{step['n']}.json").write_text(json.dumps(result, indent=2))
+            (self.dir(run_id) / f"out/{step['n']}.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
             return pyr_search.as_markdown(result)
 
         if step["type"] == "figure":
@@ -361,8 +361,8 @@ class Conductor:
         run_id = plan["run_id"]
         name = self.cfg.assistant_name
         self.log(run_id, "readout", self.cfg.llm.chat_model, f"Loading {name} again for the readout")
-        log_text = (self.dir(run_id) / "run.log").read_text()[-6000:]
-        parts = [(self.dir(run_id) / "spec.md").read_text(), f"OUTCOME: {plan.get('outcome', plan['status'])}"]
+        log_text = (self.dir(run_id) / "run.log").read_text(encoding="utf-8")[-6000:]
+        parts = [(self.dir(run_id) / "spec.md").read_text(encoding="utf-8"), f"OUTCOME: {plan.get('outcome', plan['status'])}"]
         for s in plan["steps"]:
             out = self.read_output(run_id, s)
             cap = max(1000, int(self.cfg.readout_step_chars))
@@ -378,7 +378,7 @@ class Conductor:
         except Exception as e:
             text = f"The readout couldn't be written because the chat model failed: {e}. The step outputs are saved in the run folder."
             self.log(run_id, "readout", self.cfg.llm.chat_model, f"Readout failed: {e}")
-        (self.dir(run_id) / "out/readout.md").write_text(text)
+        (self.dir(run_id) / "out/readout.md").write_text(text, encoding="utf-8")
         plan["readout"] = "out/readout.md"
         self.save(plan)
         self.log(run_id, "readout", self.cfg.llm.chat_model, "Readout written")

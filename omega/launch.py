@@ -120,8 +120,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.run:
         return run_part(a.run, rest)
 
-    if frozen() and not os.environ.get("OMEGA_CONFIG"):
-        os.environ["OMEGA_CONFIG"] = str(user_dir("config") / "config.yaml")
+    ensure_streams("launcher")
+    if frozen():
+        os.environ.setdefault("OMEGA_CONFIG", str(user_dir("config") / "config.yaml"))
+        os.environ.setdefault("OMEGA_DATA", str(user_dir("data")))
     cfg = config_mod.load()
     port = int(os.environ.get("OMEGA_PORT") or cfg.port)
     url = f"http://127.0.0.1:{port}/" if cfg.first_run or cfg.host in ("127.0.0.1", "0.0.0.0", "localhost") \
@@ -146,7 +148,7 @@ def main(argv: list[str] | None = None) -> int:
         if not answers(f"{root}/health"):
             kids.start("hermes", [shutil.which("hermes"), "gateway", "run"])
 
-    server = kids.start("omega", child_cmd("server"), env={"OMEGA_PORT": str(port)})
+    server = kids.start("omega", child_cmd("server"), env={"OMEGA_PORT": str(port), "OMEGA_LAUNCHED": "1"})
     for _ in range(120):
         if server.poll() is not None or answers(f"http://127.0.0.1:{port}/api/ping") or answers(url + "api/ping"):
             break
@@ -167,7 +169,8 @@ def main(argv: list[str] | None = None) -> int:
         # A crashed OMEGA isn't restarted: the app closes and says so.
         while not stop.is_set():
             if server.poll() is not None:
-                print(f"OMEGA stopped (exit {server.returncode}); closing {APP}. See {kids.log_dir / 'omega.log'}.")
+                print("Quit from Settings; closing." if server.returncode == 0 else
+                      f"OMEGA stopped (exit {server.returncode}); closing {APP}. See {kids.log_dir / 'omega.log'}.")
                 stop.set()
             time.sleep(1)
     threading.Thread(target=watch, daemon=True).start()
@@ -203,8 +206,24 @@ def make_tray(url: str, stop: threading.Event):
         return None
 
 
+def ensure_streams(name: str) -> None:
+    """A windowed app has no console: send print() somewhere instead of crashing on a missing stdout."""
+    if sys.stdout is None or sys.stderr is None:
+        d = user_dir("data") / "logs"
+        d.mkdir(parents=True, exist_ok=True)
+        f = open(d / f"{name}.log", "a", buffering=1, encoding="utf-8")
+        sys.stdout = sys.stdout or f
+        sys.stderr = sys.stderr or f
+
+
 def run_part(part: str, args: list[str]) -> int:
     """Inside the bundled app: run one part in this process."""
+    ensure_streams(part)
+    if part == "pyscript":
+        import runpy
+        sys.argv = args
+        runpy.run_path(args[0], run_name="__main__")
+        return 0
     if part == "server":
         from .server import main as server_main
         server_main()
