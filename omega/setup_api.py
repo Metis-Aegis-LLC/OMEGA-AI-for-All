@@ -37,10 +37,10 @@ def setup(app, cfg, conductor) -> None:
         return cfg.data / "models"
 
     def current() -> dict:
-        h = W.hermes_state()
-        trusted = [p for p in W.read_env(Path(h["home"]) / ".env").get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep) if p]
+        h = W.hermes_state(cfg.hermes.home)
+        agent = "off" if not cfg.hermes.enabled else {"docker": "sandbox", "local": "full"}.get(h["backend"] or "local", "")  # Hermes defaults to local
         return {"llm_url": cfg.llm.base_url, "chat_model": cfg.llm.chat_model, "hermes": cfg.hermes.enabled,
-                "trusted": [t for t in trusted if Path(t) != Path(h["home"])], "first_run": cfg.first_run}
+                "agent": agent, "trusted": h["trusted"], "first_run": cfg.first_run}
 
     @r.get("")
     async def info(request: Request):
@@ -51,7 +51,7 @@ def setup(app, cfg, conductor) -> None:
         rec = dict(W.recommend(m["total_gib"]))
         rec["downloaded"] = (models_dir() / Path(rec["url"]).name).exists()
         return {"machine": m, "recommended": rec, "servers": servers, "docker": docker,
-                "hermes": W.hermes_state(), "llama_server": str(W.find_llama_server() or W.find_llama_server(cfg.data / "llama.cpp") or ""),
+                "hermes": W.hermes_state(cfg.hermes.home), "llama_server": str(W.find_llama_server() or W.find_llama_server(cfg.data / "llama.cpp") or ""),
                 "current": current(), "download": download.state}
 
     def update_config(**keys) -> None:
@@ -204,7 +204,7 @@ def setup(app, cfg, conductor) -> None:
             doc["vision_models"] = [v for v in doc.get("vision_models") or [] if v in models]
 
         hermes = {**(doc.get("hermes") or {})}
-        h = W.hermes_state()
+        h = W.hermes_state(cfg.hermes.home)
         if agent == "off" or not h["installed"]:
             hermes["enabled"] = False
             if agent != "off":

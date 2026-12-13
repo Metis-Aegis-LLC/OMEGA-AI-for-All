@@ -27,6 +27,7 @@ class Hermes:
     model: str = "hermes-agent"
     timeout_s: float = 3600.0
     sees_pictures: bool = False   # true when Hermes's own model reads pictures (Agent mode then sends them)
+    home: str = ""                 # Hermes's HERMES_HOME, if not the default (the setup wizard edits this one)
     approval_timeout_s: int = 300  # Hermes's approvals.timeout: an unanswered question is a no after this
 
 

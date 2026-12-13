@@ -25,7 +25,7 @@
     catch (e) { root.querySelector('.wz-body').innerHTML = `<p class="hint">Couldn't read this computer's details: ${esc(e.message)}</p>`; return; }
     const cur = W.info.current;
     if (!W.firstRun) {
-      W.agent = !cur.hermes ? 'off' : cur.trusted.length ? 'full' : 'sandbox';
+      W.agent = cur.agent;
       W.trusted = cur.trusted.slice();
       W.llm = { source: 'custom', url: cur.llm_url, chat_model: cur.chat_model, models: [cur.chat_model] };
     }

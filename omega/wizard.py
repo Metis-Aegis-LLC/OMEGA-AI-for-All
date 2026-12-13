@@ -147,8 +147,11 @@ def docker_state() -> dict:
     return {"installed": True, "running": running, "install_url": DOCKER_INSTALL}
 
 
-def hermes_home() -> Path:
-    """Hermes's own default: HERMES_HOME, else %LOCALAPPDATA%\\hermes on native Windows, else ~/.hermes."""
+def hermes_home(configured: str = "") -> Path:
+    """config.yaml's hermes.home, else Hermes's own default: HERMES_HOME, else %LOCALAPPDATA%\\hermes on
+    native Windows, else ~/.hermes."""
+    if configured:
+        return Path(configured).expanduser()
     if os.environ.get("HERMES_HOME"):
         return Path(os.environ["HERMES_HOME"]).expanduser()
     if platform.system() == "Windows" and os.environ.get("LOCALAPPDATA"):
@@ -156,13 +159,19 @@ def hermes_home() -> Path:
     return Path.home() / ".hermes"
 
 
-def hermes_state() -> dict:
+def hermes_state(configured_home: str = "") -> dict:
     exe = shutil.which("hermes")
-    home = hermes_home()
+    home = hermes_home(configured_home)
     state = {"installed": bool(exe), "home": str(home), "install_url": HERMES_INSTALL}
     env = read_env(home / ".env")
     state["api_server"] = env.get("API_SERVER_ENABLED", "").lower() == "true"
     state["port"] = int(env.get("API_SERVER_PORT") or 8642)
+    try:
+        hc = yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        hc = {}
+    state["backend"] = str((hc.get("terminal") or {}).get("backend") or "")
+    state["trusted"] = [p for p in env.get("HERMES_WRITE_SAFE_ROOT", "").split(os.pathsep) if p and Path(p) != home]
     return state
 
 

@@ -332,7 +332,7 @@ def test_setup_wizard_first_run_writes_config_and_only_the_listed_hermes_keys(cf
         return "120" if k == "approvals.timeout" else ""
     monkeypatch.setattr(W, "hermes_set", fake_set)
     monkeypatch.setattr(W, "hermes_get", fake_get)
-    monkeypatch.setattr(W, "hermes_state", lambda: {"installed": True, "home": str(home), "install_url": "", "api_server": False, "port": 8650})
+    monkeypatch.setattr(W, "hermes_state", lambda *a: {"installed": True, "home": str(home), "install_url": "", "api_server": False, "port": 8650, "backend": "", "trusted": []})
     with TestClient(create_app(cfg)) as c:
         assert c.get("/api/ping").json()["setup"] is True
         info = c.get("/api/setup").json()
