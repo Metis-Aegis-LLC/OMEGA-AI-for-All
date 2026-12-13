@@ -19,7 +19,8 @@ Made by [Metis Aegis](https://github.com/Metis-Aegis-LLC). It looks and verifies
   graphs and diagrams by writing matplotlib code that OMEGA runs and shows. Chats are saved on the
   node and listed in the sidebar.
 - **Agent** mode hands the message to Hermes Agent, which can use its tools (files, a shell, the web);
-  each tool step shows as it happens.
+  each tool step shows as it happens. If Hermes's model can see (`hermes.sees_pictures`), attached
+  pictures go along too.
 - **Search** answers only from sources OMEGA retrieves itself (Wikipedia, journal abstracts from
   Europe PMC, arXiv preprints, optionally your own SearXNG and a local library). Every sentence carries
   a citation, every citation is checked, and every answer ends with a speculation rating.
@@ -41,15 +42,19 @@ Made by [Metis Aegis](https://github.com/Metis-Aegis-LLC). It looks and verifies
   stream, and a tap stops them.
 - **Compare**: one prompt to two or three models, answers shown blind and shuffled; pick the better one
   to reveal the names and grow the tally.
-- **Notes & tasks**: Markdown notes with AI help (tidy, summarise, continue, find to-dos) and a task
-  list with due dates.
+- **Notes & tasks**: Markdown notes with AI help (tidy, summarise, continue, find to-dos), a task
+  list with due dates, and a **calendar** of due tasks and lesson quiz times. "Export .ics" saves them
+  as a calendar file for a phone or another calendar app.
 - **Tools**: a scientific calculator and the periodic table (IUPAC 2024 atomic weights), from Pŷr.
 
 Speech runs on the node with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Supertonic 3 speaks
 31 languages and Omnilingual ASR listens. Download both from Settings (about 500 MB in all). Audio is
 turned into text on the node and never saved. Browsers only allow the microphone on https or on the
 machine itself, so to talk from another device set `tls_cert` and `tls_key` in `config.yaml`
-(hearing works everywhere).
+(hearing works everywhere). On a tailnet, `tailscale cert <machine>.<tailnet>.ts.net` makes the two
+files; certificates are public records, so that name becomes public. They last 90 days: make a new one
+and restart OMEGA before then. If the files are missing, OMEGA serves plain http and says so.
+
 ## The six ingestion rules
 
 Every source and claim goes through these, adapted from Hank Green's six anchors:

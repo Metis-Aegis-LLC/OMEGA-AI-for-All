@@ -45,6 +45,7 @@ hermes:
   base_url: http://127.0.0.1:8642/v1
   api_key: ""        # the API_SERVER_KEY you set for Hermes
   model: hermes-agent
+  sees_pictures: false   # true if Hermes's model reads pictures; Agent mode then passes them on
 
 search:
   wikipedia: true

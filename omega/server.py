@@ -62,7 +62,7 @@ def create_app(cfg=None) -> FastAPI:
     async def state():
         return {"assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
                 "models": cfg.models, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
-                "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models,
+                "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models, "hermes_vision": cfg.hermes.enabled and cfg.hermes.sees_pictures,
                 "version": "0.2"}
 
     @app.get("/api/ping")
@@ -194,7 +194,7 @@ def create_app(cfg=None) -> FastAPI:
             raise HTTPException(409, f"locked: run {conductor.active} is in progress")
         mode = body.get("mode", "chat")
         model = body.get("model") if body.get("model") in cfg.models else cfg.llm.chat_model
-        sees = model in cfg.vision_models and mode == "chat"
+        sees = (mode == "chat" and model in cfg.vision_models) or (mode == "agent" and cfg.hermes.sees_pictures)
         messages = [build_message(m, sees) for m in body.get("messages", []) if m.get("role") in ("user", "assistant")][-40:]
         params = api_mod.thinking_params(cfg, model, body.get("thinking", "on"))
         system_extra = (body.get("system") or "").strip()[:8000]
@@ -220,8 +220,7 @@ def create_app(cfg=None) -> FastAPI:
                     if not cfg.hermes.enabled:
                         raise RuntimeError("Hermes Agent is turned off in config.yaml")
                     text = []
-                    flat = [{"role": m["role"], "content": plain_text(m["content"])} for m in messages]
-                    async for ch in conductor.hermes.stream(cfg.hermes.model, flat):
+                    async for ch in conductor.hermes.stream(cfg.hermes.model, messages):
                         if ch.kind == "text":
                             text.append(ch.text)
                             yield sse({"type": "text", "text": ch.text})
@@ -425,7 +424,12 @@ def main():
     logging.getLogger("uvicorn.access").addFilter(RedactKey())
     tls = {}
     if cfg.tls_cert and cfg.tls_key:
-        tls = {"ssl_certfile": os.path.expanduser(cfg.tls_cert), "ssl_keyfile": os.path.expanduser(cfg.tls_key)}
+        cert, key = os.path.expanduser(cfg.tls_cert), os.path.expanduser(cfg.tls_key)
+        if os.path.isfile(cert) and os.path.isfile(key):
+            tls = {"ssl_certfile": cert, "ssl_keyfile": key}
+        else:
+            print("NOTE: tls_cert/tls_key are set but the files are missing, so OMEGA serves plain http. "
+                  "The microphone works only over https (see README).", flush=True)
     uvicorn.run(create_app(cfg), host=cfg.host, port=int(cfg.port), **tls)
 
 

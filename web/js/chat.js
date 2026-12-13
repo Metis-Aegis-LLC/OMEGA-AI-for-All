@@ -145,8 +145,11 @@
       return chip;
     }));
     const pics = C.attachments.some((a) => a.kind === 'image');
-    const sees = (S.state?.vision || []).includes(C.model) && C.mode === 'chat';
-    if (pics && !sees) box.append(el(`<span class="hint">${C.mode !== 'chat' ? 'Pictures go to the model in Chat mode only.' : `“${esc(C.model)}” can't see pictures; pick a model that can.`}</span>`));
+    const sees = (C.mode === 'chat' && (S.state?.vision || []).includes(C.model)) || (C.mode === 'agent' && S.state?.hermes_vision);
+    const why = C.mode === 'search' ? "Search works from text, so it won't see pictures."
+      : C.mode === 'agent' ? "Hermes's model can't see pictures (sees_pictures in config.yaml)."
+      : `“${esc(C.model)}” can't see pictures; pick a model that can.`;
+    if (pics && !sees) box.append(el(`<span class="hint">${why}</span>`));
   }
 
   // ---- dictation -----------------------------------------------------------------------------------

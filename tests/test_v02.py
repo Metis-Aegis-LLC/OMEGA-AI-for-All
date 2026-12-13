@@ -93,6 +93,11 @@ def test_speech_helpers():
     assert clean_for_speech("**Hola** [S1] means hi. [no source] ```x```") == "Hola means hi."
     w = words_heard("¿Dónde está la biblioteca?", "donde esta biblioteca", "es")
     assert [x["heard"] for x in w] == [True, True, False, True]
+    glued = words_heard("Él le pidió agua al camarero.", "él le pidió aguagua l camarero", "es")
+    assert all(x["heard"] for x in glued)
+    missed = words_heard("Él le pidió agua al camarero.", "él le pidió camarero", "es")
+    assert [x["heard"] for x in missed] == [True, True, True, False, False, True]
+    assert not any(x["heard"] for x in words_heard("Yo no quiero comida.", "dónde está la biblioteca", "es"))
 
 
 def test_lesson_loop_end_to_end(client):
@@ -158,6 +163,19 @@ def test_agent_mode_goes_to_hermes(client):
     assert "".join(e["text"] for e in ev if e["type"] == "text") == "Wrote notes.md with the formula."
 
 
+def test_agent_mode_passes_pictures_only_when_hermes_sees(client, cfg):
+    pic = "data:image/png;base64,iVBORw0KGgo="
+    msg = {"messages": [{"role": "user", "content": "what is this?", "images": [pic]}], "mode": "agent"}
+    events(client.post("/api/chat", json=msg))
+    sent = fake_llm.CALLS[-1]["messages"][-1]["content"]
+    assert isinstance(sent, str) and "can't see pictures" in sent
+    cfg.hermes.sees_pictures = True
+    assert client.get("/api/state").json()["hermes_vision"] is True
+    events(client.post("/api/chat", json=msg))
+    sent = fake_llm.CALLS[-1]["messages"][-1]["content"]
+    assert sent[1] == {"type": "image_url", "image_url": {"url": pic}}
+
+
 def test_sessions_sheets_talk_compare_notes_tasks(client):
     s = client.post("/api/sessions", json={"title": "First"}).json()
     client.put(f"/api/sessions/{s['id']}", json={"messages": [{"role": "user", "content": "hi"}]})
@@ -192,3 +210,30 @@ def test_unload_button_asks_the_swapper(client):
     fake_llm.CLEARED.clear()
     r = client.post("/api/system/unload")
     assert r.status_code == 200 and fake_llm.CLEARED == ["(unload)"]
+
+
+def test_calendar_export_has_due_tasks_and_quizzes(client):
+    client.post("/api/tasks", json={"title": "Buy chalk, string; and a weight", "due": "2026-12-31"})
+    client.post("/api/tasks", json={"title": "No date"})
+    done = client.post("/api/tasks", json={"title": "Old", "due": "2026-01-01"}).json()
+    client.post("/api/tasks", json={"id": done["id"], "done": True})
+    r = client.get("/api/calendar.ics")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/calendar")
+    body = r.text
+    assert body.startswith("BEGIN:VCALENDAR\r\n") and body.endswith("END:VCALENDAR\r\n")
+    assert "DTSTART;VALUE=DATE:20261231" in body and "DTEND;VALUE=DATE:20270101" in body
+    assert "SUMMARY:Buy chalk\\, string\; and a weight" in body
+    assert body.count("BEGIN:VEVENT") == 1
+    assert all(len(line.encode()) <= 75 for line in body.split("\r\n"))
+
+
+def test_calendar_lists_a_waiting_quiz_with_a_long_title():
+    from omega.api import ics_calendar
+    now = time.time()
+    lesson = {"id": "abc", "title": "Pedir en un café — " + "ñ" * 60, "claims": [{"kind": "cited", "user": "yes"}],
+              "attempts": [], "check_done_at": now, "quiz_at": now + 3600}
+    body = ics_calendar([], [lesson, {"id": "new", "claims": [{"kind": "cited", "user": "no"}], "attempts": [], "quiz_at": now}])
+    assert body.count("BEGIN:VEVENT") == 1 and "UID:quiz-abc-" in body
+    unfolded = body.replace("\r\n ", "")
+    assert "SUMMARY:Recall quiz: Pedir en un café — " + "ñ" * 60 in unfolded
+    assert all(len(line.encode()) <= 75 for line in body.split("\r\n"))

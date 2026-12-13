@@ -254,13 +254,23 @@ def words_heard(target: str, heard: str, lang: str) -> list[dict]:
     for i in range(len(a) - 1, -1, -1):
         for j in range(len(got) - 1, -1, -1):
             dp[i][j] = dp[i + 1][j + 1] + 1 if a[i] == got[j] else max(dp[i + 1][j], dp[i][j + 1])
-    ok, i, j = [False] * len(a), 0, 0
+    at, i, j = [-1] * len(a), 0, 0  # at[i]: index of the heard word that matched target word i
     while i < len(a) and j < len(got):
         if a[i] == got[j]:
-            ok[i] = True
+            at[i] = j
             i, j = i + 1, j + 1
         elif dp[i + 1][j] >= dp[i][j + 1]:
             i += 1
         else:
             j += 1
+    ok = [x >= 0 for x in at]
+    if lang not in ("zh", "ja"):
+        # Recognisers sometimes glue or split words ("agua al" heard as "aguagua l"). A missed word still counts
+        # when it appears whole inside the heard words between its matched neighbours.
+        for k in range(len(a)):
+            if ok[k] or not a[k]:
+                continue
+            lo = max([at[x] for x in range(k) if at[x] >= 0], default=-1) + 1
+            hi = min([at[x] for x in range(k + 1, len(a)) if at[x] >= 0], default=len(got))
+            ok[k] = a[k] in "".join(got[lo:hi])
     return [{"word": w, "heard": ok[k]} for k, w in enumerate(want)]

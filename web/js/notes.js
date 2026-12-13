@@ -1,8 +1,13 @@
-/* Notes & tasks: Markdown notes with AI help (tidy, summarise, continue, find to-dos) and a simple task list. */
+/* Notes & tasks: Markdown notes with AI help (tidy, summarise, continue, find to-dos), a task list, and a calendar
+   of due tasks and lesson quizzes that exports to an .ics file. */
 (() => {
   const O = window.O, $ = O.$, esc = O.esc, el = O.el, md = O.md;
   const root = $('#view-notes');
-  const N = { note: null, tab: 'notes', timer: null };
+  const N = { note: null, tab: 'notes', timer: null, month: null, day: null };
+  const tabs = (on) => `<div class="tabs">${[['notes', 'Notes'], ['tasks', 'Tasks'], ['calendar', 'Calendar']]
+    .map(([k, label]) => `<button data-tab="${k}" class="${k === on ? 'on' : ''}">${label}</button>`).join('')}</div>`;
+  const wireTabs = () => O.$$('.tabs button', root).forEach((b) => { b.onclick = () => { N.tab = b.dataset.tab; render(); }; });
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   async function openNote(id) {
     N.tab = 'notes';
@@ -13,8 +18,9 @@
 
   function render() {
     if (N.tab === 'tasks') return tasks();
+    if (N.tab === 'calendar') return calendar();
     const n = N.note || { text: '' };
-    root.innerHTML = `<div class="page"><div class="tabs"><button class="on">Notes</button><button id="n-tasks">Tasks</button></div>
+    root.innerHTML = `<div class="page">${tabs('notes')}
       <div class="card note-ed">
         <div class="note-bar"><span class="hint" id="n-state">${n.id ? 'Saved' : 'New note'}</span><div class="spacer"></div>
           <button class="mini" data-a="tidy">✨ Tidy</button><button class="mini" data-a="summarize">Summarise</button>
@@ -23,7 +29,7 @@
         <textarea id="n-text" placeholder="# Title\n\nWrite in Markdown. Saved on the node as you type.">${esc(n.text)}</textarea>
         <div class="md note-preview" id="n-view" hidden></div>
         <div id="n-ai"></div></div></div>`;
-    $('#n-tasks').onclick = () => { N.tab = 'tasks'; render(); };
+    wireTabs();
     const ta = $('#n-text');
     ta.oninput = () => { clearTimeout(N.timer); $('#n-state').textContent = 'Saving…'; N.timer = setTimeout(save, 700); };
     $('#n-preview').onclick = (e) => {
@@ -69,14 +75,14 @@
 
   async function tasks() {
     const list = await O.api('/api/tasks');
-    const today = new Date().toISOString().slice(0, 10);
-    root.innerHTML = `<div class="page"><div class="tabs"><button id="n-notes">Notes</button><button class="on">Tasks</button></div>
+    const today = iso(new Date());
+    root.innerHTML = `<div class="page">${tabs('tasks')}
       <div class="card"><div class="task-add"><input id="t-title" placeholder="Add a task"><input id="t-due" type="date"><button class="btn accent small" id="t-add">Add</button></div>
       <div class="tasks">${list.map((t) => `<div class="task ${t.done ? 'done' : ''} ${!t.done && t.due && t.due < today ? 'late' : ''}" data-id="${t.id}">
         <input type="checkbox" ${t.done ? 'checked' : ''} aria-label="Done"><span class="tt">${esc(t.title)}</span>
         ${t.due ? `<span class="pill ${!t.done && t.due < today ? 'bad' : t.due === today ? 'warn' : ''}">${t.due === today ? 'today' : esc(t.due)}</span>` : ''}
         <button class="mini del" aria-label="Delete">✕</button></div>`).join('') || '<p class="hint">No tasks. Add one above, or use “Find to-dos” on a note.</p>'}</div></div></div>`;
-    $('#n-notes').onclick = () => { N.tab = 'notes'; render(); };
+    wireTabs();
     const add = async () => {
       const title = $('#t-title').value.trim(); if (!title) return;
       await O.post('/api/tasks', { title, due: $('#t-due').value }); tasks();
@@ -87,6 +93,75 @@
       row.querySelector('.del').onclick = async () => { await O.api(`/api/tasks/${row.dataset.id}`, { method: 'DELETE' }); tasks(); };
     });
     $('#t-title').focus();
+  }
+
+  async function calendar() {
+    const [list, lessons] = await Promise.all([O.api('/api/tasks'), O.api('/api/learn/lessons').catch(() => [])]);
+    const now = new Date(), today = iso(now);
+    const m = N.month || new Date(now.getFullYear(), now.getMonth(), 1);
+    N.month = m; N.day = N.day || today;
+    const byDay = {};
+    const put = (day, item) => (byDay[day] = byDay[day] || []).push(item);
+    list.filter((t) => t.due).forEach((t) => put(t.due, { kind: 'task', t }));
+    lessons.filter((l) => l.quiz_at && ['cooldown', 'quiz_ready'].includes(l.stage))
+      .forEach((l) => put(iso(new Date(l.quiz_at * 1000)), { kind: 'quiz', l }));
+    const first = new Date(m.getFullYear(), m.getMonth(), 1), lead = (first.getDay() + 6) % 7;  // weeks start on Monday
+    const days = new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate();
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<div class="cal-cell blank"></div>');
+    for (let d = 1; d <= days; d++) {
+      const key = iso(new Date(m.getFullYear(), m.getMonth(), d)), items = byDay[key] || [];
+      const dot = (x) => x.kind === 'quiz' ? 'quiz' : x.t.done ? 'done' : key < today ? 'late' : '';
+      cells.push(`<button class="cal-cell ${key === today ? 'today' : ''} ${key === N.day ? 'sel' : ''}" data-day="${key}" aria-label="${key}, ${items.length} item${items.length === 1 ? '' : 's'}">
+        <span class="cal-n">${d}</span><span class="cal-dots">${items.slice(0, 4).map((x) => `<i class="${dot(x)}"></i>`).join('')}</span></button>`);
+    }
+    const month = m.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    const sel = byDay[N.day] || [];
+    const nice = new Date(N.day + 'T12:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+    const week = [...Array(7)].map((_, i) => new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: 'short' }));
+    const quizRow = (l) => `<div class="task quiz"><span class="cal-ico" aria-hidden="true">🕯️</span><span class="tt">Recall quiz: ${esc(l.title || l.topic)}</span>
+      <span class="pill ${l.stage === 'quiz_ready' ? 'good' : ''}">${l.stage === 'quiz_ready' ? 'ready' : new Date(l.quiz_at * 1000).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+      <button class="mini" data-lesson="${l.id}">Open</button></div>`;
+    const taskRow = (t) => `<div class="task ${t.done ? 'done' : ''}" data-id="${t.id}"><input type="checkbox" ${t.done ? 'checked' : ''} aria-label="Done"><span class="tt">${esc(t.title)}</span></div>`;
+    root.innerHTML = `<div class="page">${tabs('calendar')}
+      <div class="card"><div class="cal-bar"><button class="mini" id="c-prev" aria-label="Previous month">‹</button>
+        <h3>${esc(month)}</h3><button class="mini" id="c-next" aria-label="Next month">›</button><div class="spacer"></div>
+        <button class="mini" id="c-today">Today</button>
+        <button class="mini" id="c-ics" title="A calendar file with due tasks and quiz times, for your phone or another calendar">⇩ Export .ics</button></div>
+        <div class="cal-grid">${week.map((w) => `<div class="cal-head">${esc(w)}</div>`).join('')}${cells.join('')}</div></div>
+      <div class="card"><h3>${esc(nice)}</h3>
+        <div class="tasks">${sel.map((x) => x.kind === 'quiz' ? quizRow(x.l) : taskRow(x.t)).join('') || '<p class="hint">Nothing on this day.</p>'}</div>
+        <div class="task-add"><input id="c-title" placeholder="Add a task for this day"><button class="btn accent small" id="c-add">Add</button></div></div></div>`;
+    wireTabs();
+    const go = (k) => { N.month = new Date(m.getFullYear(), m.getMonth() + k, 1); calendar(); };
+    $('#c-prev').onclick = () => go(-1);
+    $('#c-next').onclick = () => go(1);
+    $('#c-today').onclick = () => { N.month = null; N.day = today; calendar(); };
+    O.$$('.cal-cell[data-day]', root).forEach((c) => { c.onclick = () => { N.day = c.dataset.day; calendar(); }; });
+    O.$$('[data-lesson]', root).forEach((b) => { b.onclick = () => O.show('learn', b.dataset.lesson); });
+    O.$$('.task[data-id] input', root).forEach((i) => {
+      i.onchange = async (e) => { await O.post('/api/tasks', { id: i.closest('.task').dataset.id, done: e.target.checked }); calendar(); };
+    });
+    const add = async () => {
+      const title = $('#c-title').value.trim();
+      if (!title) return;
+      await O.post('/api/tasks', { title, due: N.day });
+      calendar();
+    };
+    $('#c-add').onclick = add;
+    $('#c-title').addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); });
+    $('#c-ics').onclick = async () => {
+      try {
+        const r = await fetch('/api/calendar.ics', { headers: O.headers(false) });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `HTTP ${r.status}`);
+        const link = document.createElement('a');
+        link.download = 'omega.ics';
+        link.href = URL.createObjectURL(await r.blob());
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+        O.toast('Calendar file saved. Open it with your calendar app to add the dates.', 5000);
+      } catch (e) { O.toast(O.explain(e.message).title, 5000); }
+    };
   }
 
   O.register('notes', {

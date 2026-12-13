@@ -6,6 +6,7 @@ everything else, so one model is loaded at a time and a running plan locks them 
 from __future__ import annotations
 
 import asyncio
+import datetime
 import io
 import json
 import random
@@ -153,7 +154,7 @@ def setup(app, cfg, conductor, data):
 
     @r.get("/learn/lessons")
     async def list_lessons():
-        return [{k: l.get(k) for k in ("id", "title", "topic", "updated", "created", "language", "grade", "status")}
+        return [{k: l.get(k) for k in ("id", "title", "topic", "updated", "created", "language", "grade", "status", "quiz_at")}
                 | {"stage": L.stage(l)} for l in lessons.all()]
 
     @r.get("/learn/lessons/{lid}")
@@ -566,5 +567,52 @@ def setup(app, cfg, conductor, data):
         tasks.delete(tid)
         return {"ok": True}
 
+    @r.get("/calendar.ics")
+    async def calendar_ics():
+        """Tasks with a due date and lesson quizzes still to take, as an iCalendar file to import elsewhere."""
+        return Response(ics_calendar(tasks.all(), lessons.all(), cfg.assistant_name), media_type="text/calendar",
+                        headers={"Content-Disposition": 'attachment; filename="omega.ics"'})
+
     app.include_router(r)
     return speech
+
+
+def _ics_text(s: str) -> str:
+    return (str(s).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+            .replace("\r", "").replace("\n", "\\n"))[:300]
+
+
+def _ics_fold(line: str) -> str:
+    """RFC 5545: lines longer than 75 octets continue on the next line after a space."""
+    out, b = [], line.encode()
+    while len(b) > 75:
+        cut = 75
+        while cut and (b[cut] & 0xC0) == 0x80:  # never split a UTF-8 character
+            cut -= 1
+        out.append(b[:cut].decode()); b = b" " + b[cut:]
+    out.append(b.decode())
+    return "\r\n".join(out)
+
+
+def ics_calendar(tasks: list[dict], lessons: list[dict], name: str = "OMEGA") -> str:
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//OMEGA AI for All//EN", f"X-WR-CALNAME:{_ics_text(name)}"]
+    for t in tasks:
+        due = str(t.get("due") or "")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", due) or t.get("done"):
+            continue
+        d = due.replace("-", "")
+        nxt = (datetime.date.fromisoformat(due) + datetime.timedelta(days=1)).strftime("%Y%m%d")
+        lines += ["BEGIN:VEVENT", f"UID:task-{t['id']}@omega", f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{d}",
+                  f"DTEND;VALUE=DATE:{nxt}", f"SUMMARY:{_ics_text(t.get('title', 'Task'))}", "END:VEVENT"]
+    for l in lessons:
+        at = l.get("quiz_at")
+        if not at or l.get("status") == "done" or L.stage(l) not in ("cooldown", "quiz_ready"):
+            continue
+        start = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(at))
+        end = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(at + 15 * 60))
+        lines += ["BEGIN:VEVENT", f"UID:quiz-{l['id']}-{int(at)}@omega", f"DTSTAMP:{stamp}", f"DTSTART:{start}",
+                  f"DTEND:{end}", f"SUMMARY:{_ics_text('Recall quiz: ' + str(l.get('title') or l.get('topic') or 'lesson'))}",
+                  "END:VEVENT"]
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(_ics_fold(x) for x in lines) + "\r\n"
