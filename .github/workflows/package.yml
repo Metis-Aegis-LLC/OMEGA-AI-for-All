@@ -34,7 +34,7 @@ jobs:
         with: { name: Omega-Lab-Setup.exe, path: dist/Omega-Lab-Setup.exe }
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

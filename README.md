@@ -19,7 +19,10 @@ Made by [Metis Aegis](https://github.com/Metis-Aegis-LLC). It looks and verifies
   graphs and diagrams by writing matplotlib code that OMEGA runs and shows. Chats are saved on the
   node and listed in the sidebar.
 - **Agent** mode hands the message to Hermes Agent, which can use its tools (files, a shell, the web);
-  each tool step shows as it happens. If Hermes's model can see (`hermes.sees_pictures`), attached
+  each tool step shows as it happens. When Hermes asks before a risky command, the question appears as a
+  card with Hermes's own choices (Allow once, Allow this session, Always allow, Deny); no answer in time
+  is a no. Hermes's outright refusals show as "Hermes refused". Every question and answer is logged
+  (`approvals.jsonl` in the data folder, and the run log for plans). OMEGA filters nothing itself. If Hermes's model can see (`hermes.sees_pictures`), attached
   pictures go along too.
 - **Search** answers only from sources OMEGA retrieves itself (Wikipedia, journal abstracts from
   Europe PMC, arXiv preprints, optionally your own SearXNG and a local library). Every sentence carries
@@ -71,7 +74,43 @@ Every source and claim goes through these, adapted from Hank Green's six anchors
 5. Humanity is made of trust: every claim shows its sources, their tiers and the check result.
 6. Birders hear birds: journal abstracts outrank encyclopedias, which outrank preprints and web pages.
 
-## Run it
+## Install it
+
+**The app.** Builds for Linux (AppImage, Flatpak), Windows (.exe installer) and macOS (.dmg) come from
+GitHub Actions (`.github/workflows/package.yml`). Opening the app starts Omega Lab and opens it in your
+browser; **Quit** (in the tray menu, or Settings → Quit) stops it and everything it started, which frees
+the model's memory. Nothing starts at login.
+
+**From source**, on any of the three systems:
+
+```bash
+python -m venv .venv && .venv/bin/pip install -r requirements.txt    # Windows: .venv\Scripts\pip
+.venv/bin/python -m omega.launch
+```
+
+The first time, there's no `config.yaml`, so Omega Lab opens a **setup wizard** (only on the computer
+itself) instead of the chat:
+
+1. **Welcome**: what this computer has (system, memory, graphics, free disk).
+2. **How much may the agent touch?** *Sandbox* runs Hermes's commands in Docker, away from your files.
+   *Full access* runs them on your computer: risky commands wait for your answer in chat, and Hermes's
+   file tools may write only in the folders you pick. The wizard changes Hermes's own settings with
+   Hermes's own `hermes config set`, backs up its `config.yaml` and `.env` first, and lists every key it
+   changed. Approval mode stays `manual`; it never offers `off`.
+3. **Models**: use a model server that's already running, download one recommended model for this
+   machine's memory (shown with its size and license, downloaded only after you say yes and checked
+   against its published checksum, with the official llama.cpp server), or any OpenAI-compatible address.
+4. **Phone** (optional): see below.
+5. **Done**: writes `config.yaml` and opens Chat. Settings → Setup reopens any step.
+
+**Your phone.** With [Tailscale](https://tailscale.com/download) on the computer and the phone, the
+wizard offers two ways. *An https address* (`tailscale serve`, run by Omega Lab while it runs): the phone
+can install Omega Lab as an app from the browser and use the microphone. Getting the certificate puts
+this computer's tailnet name in public certificate logs, so the wizard asks first. *Plain http on the
+tailnet*: works in the phone's browser, without the app icon or microphone, because phones allow those
+only on https pages (the page says so). Either way the wizard shows a QR code and the access key once.
+
+## Run it by hand
 
 Needs Python 3.11+, a model swapper in front of llama-server, and optionally Hermes Agent with its
 API server on. The swapper can be [llama-swap](https://github.com/mostlygeek/llama-swap) or the
@@ -87,7 +126,8 @@ cp scripts/llama-swap.example.yaml llama-swap.yaml   # fill in your model paths
 .venv/bin/python -m omega.server                                                  # terminal 2
 ```
 
-Nothing starts at boot and nothing restarts itself: if a model or OMEGA crashes it stays down until
+`python -m omega.launch` does both of those (and starts Hermes's gateway if Agent mode is on), and Quit
+stops them. Nothing starts at boot and nothing restarts itself: if a model or OMEGA crashes it stays down until
 you start it again, and an unfinished run resumes at its first unfinished step.
 
 Then open http://127.0.0.1:8765. The gear button opens **Settings**: the access key (if
