@@ -31,6 +31,11 @@ from omega import wizard as W  # noqa: E402
 MODEL = "HuggingFaceTB/SmolLM2-135M-Instruct"
 
 
+for stream in (sys.stdout, sys.stderr):   # Windows consoles default to cp1252, which has no "≈"
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def say(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
@@ -113,6 +118,8 @@ def main() -> int:
         b = rec["backends"][a.backend]
         if not b["ok"]:
             sys.exit(f"{a.backend} can't run here: {b['why']}")
+        if not b["method"]:
+            sys.exit(f"the recommender finds no method that fits {o['memory_gib']} GB: {json.dumps(b['methods'])[:400]}")
         if not o["backends"][a.backend]["installed"]:
             r = c.post("/api/train/install", json={"backend": a.backend})
             assert r.status_code == 200, r.text

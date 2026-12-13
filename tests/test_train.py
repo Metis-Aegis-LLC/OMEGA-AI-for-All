@@ -291,3 +291,10 @@ def test_train_routes(cfg, tmp_path):
         assert c.get("/api/train/runs").json() == []
         b = c.get("/api/train/browse", params={"path": str(tmp_path), "kind": "data"}).json()
         assert any(e["name"] == "bad.jsonl" for e in b["entries"]) and not any(e["name"] == "only.gguf" for e in b["entries"])
+
+
+def test_small_models_need_less_overhead():
+    # 1B and up: the handoff's rule unchanged; below that, the measured reality (135M LoRA peaked under 1 GB).
+    assert R.need_gib(1.7, "qlora") == 4.2 and R.need_gib(8, "lora") == 21.0
+    assert R.need_gib(0.135, "lora") == 1.6
+    assert R.max_size(3.0, "lora") == 0.36    # an 8 GB Mac can still train a small model

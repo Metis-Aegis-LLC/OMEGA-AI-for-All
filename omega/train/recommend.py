@@ -43,17 +43,23 @@ AMD_UNSLOTH_LISTED = {"gfx1100", "gfx1101", "gfx1102", "gfx1150", "gfx1151", "gf
                       "gfx90a", "gfx942", "gfx950"}
 
 
-def max_size(memory_gib: float, method: str) -> float:
-    """Largest common model size (billions) that fits, or 0."""
+def overhead_gib(billions: float, method: str) -> float:
+    """The handoff's fixed 2-4 GB is for models of a billion parameters and up (activations, optimizer state,
+    CUDA/ROCm context). Small models need far less: SmolLM2-135M peaked at 0.93 GB of GPU memory (1.65 GB for
+    the whole process) for LoRA on a Radeon 780M. So below 1B it shrinks to 1 GB + 2 GB per billion; at 1B
+    and above it is the handoff's figure unchanged."""
     m = METHODS[method]
-    room = (memory_gib - m["overhead"]) / m["per_b"]
-    fits = [s for s in SIZES if s <= room]
-    return fits[-1] if fits else 0.0
+    return min(m["overhead"], 1.0 + 2.0 * billions)
 
 
 def need_gib(billions: float, method: str) -> float:
-    m = METHODS[method]
-    return round(billions * m["per_b"] + m["overhead"], 1)
+    return round(billions * METHODS[method]["per_b"] + overhead_gib(billions, method), 1)
+
+
+def max_size(memory_gib: float, method: str) -> float:
+    """Largest common model size (billions) that fits, or 0."""
+    fits = [s for s in SIZES if need_gib(s, method) <= memory_gib]
+    return fits[-1] if fits else 0.0
 
 
 def _gpu(hw: dict) -> dict | None:
@@ -106,7 +112,7 @@ def methods_for(hw: dict, backend: str) -> dict[str, dict]:
         if name == "full" and kind == "cpu":
             ok, why = False, "Not on a processor."
         out[name] = {"label": m["label"], "ok": ok, "why": why, "max_b": max_size(mem, name) if ok else 0.0,
-                     "rule": f"≈ {m['per_b']} GB per billion parameters + {m['overhead']:g} GB"}
+                     "rule": f"≈ {m['per_b']} GB per billion parameters + {m['overhead']:g} GB (less below 1B)"}
     return out
 
 

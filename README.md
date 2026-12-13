@@ -155,7 +155,7 @@ programs and uses none of their code.
 1. **This machine**: the graphics, its memory (on an APU like the Radeon 780M or Strix Halo, the system
    memory the GPU may use) and the drivers, with the largest model each method can train here
    (≈ QLoRA 0.7 GB per billion parameters + 3 GB, LoRA 2.25 GB + 3, full fine-tuning 16 GB + 4;
-   every run records what it really used).
+   less for models under a billion parameters; every run records what it really used).
 2. **Trainer**: the recommended one is marked, with the reason. Install takes a few GB.
 3. **Base model**: one on the computer (a folder with `.safetensors`; GGUF files can't be trained), a
    suggested starter, or any Hugging Face id. Size, licence and fit are shown.
