@@ -30,6 +30,11 @@ jobs:
         run: python packaging/smoke.py "dist/Omega Lab/Omega Lab.exe"
       - name: Installer
         run: iscc packaging\windows\omega-lab.iss
+      - name: Install it silently, then smoke test the installed app
+        shell: pwsh
+        run: |
+          Start-Process dist\Omega-Lab-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
+          python packaging/smoke.py "$env:LOCALAPPDATA\Programs\Omega Lab\Omega Lab.exe"
       - uses: actions/upload-artifact@v4
         with: { name: Omega-Lab-Setup.exe, path: dist/Omega-Lab-Setup.exe }
 
