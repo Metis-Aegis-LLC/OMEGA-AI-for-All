@@ -146,6 +146,16 @@ def make_app() -> FastAPI:
             yield "data: [DONE]\n\n"
         return StreamingResponse(gen(), media_type="text/event-stream")
 
+    @app.post("/v1/images/generations")
+    async def images(request: Request):
+        body = await request.json()
+        CALLS.append({"model": body["model"], "path": "/v1/images/generations", "t": time.time(), "messages": [],
+                      "prompt": body["prompt"], "size": body.get("size")})
+        if "fail" in body["prompt"]:
+            return JSONResponse({"error": {"message": "pre-flight: only 9000 MiB MemAvailable, image needs 16384 MiB"}}, status_code=503)
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+        return {"created": 1, "output_format": "png", "data": [{"b64_json": png}]}
+
     app.post("/v1/chat/completions")(completions)
     app.post("/hermes/v1/chat/completions")(completions)
     return app

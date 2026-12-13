@@ -14,7 +14,7 @@ import re
 import time
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 
 from . import learn as L
 from .speech import Speech, SpeechError, VOICE_LANGS, clean_for_speech, words_heard
@@ -47,6 +47,7 @@ def thinking_params(cfg, model: str, level: str) -> dict:
 def setup(app, cfg, conductor, data):
     sessions, lessons = Store(data, "sessions"), Store(data, "lessons")
     sheets, notes, tasks, compares = Store(data, "sheets"), Store(data, "notes"), Store(data, "tasks"), Store(data, "compare")
+    images, drawing = Store(data, "images"), asyncio.Lock()
     speech = Speech(data / "speech")
     prefs_path = data / "prefs.json"
     app.state.speech = speech
@@ -567,6 +568,53 @@ def setup(app, cfg, conductor, data):
         tasks.delete(tid)
         return {"ok": True}
 
+    # ---- pictures (drawn on the node by the swapper's image model) --------------------------------------
+
+    @r.get("/images")
+    async def list_images(lesson: str = ""):
+        all_ = sorted(images.all(), key=lambda d: -d.get("created", 0))
+        return [d for d in all_ if not lesson or (d.get("source") or {}).get("lesson") == lesson]
+
+    @r.post("/images")
+    async def draw(body: dict):
+        locked()
+        if not cfg.image_model:
+            raise HTTPException(503, "No picture model is set up (image_model in config.yaml).")
+        prompt = re.sub(r"\s+", " ", str(body.get("prompt") or "")).strip()[:1500]
+        if not prompt:
+            raise HTTPException(422, "Say what to draw.")
+        size = body.get("size") or cfg.image_size
+        if size not in IMAGE_SIZES:
+            raise HTTPException(422, f"Size must be one of {', '.join(IMAGE_SIZES)}.")
+        if drawing.locked():
+            raise HTTPException(409, "Already drawing a picture; this one can start when it finishes.")
+        async with drawing:
+            t0 = time.time()
+            try:
+                png = await conductor.llm.image(cfg.image_model, prompt, size)
+            except Exception as e:
+                raise HTTPException(502, f"the picture model didn't draw it: {e}")
+            source = body.get("source") if isinstance(body.get("source"), dict) else {}
+            doc = images.put({"prompt": prompt, "size": size, "model": cfg.image_model, "seconds": round(time.time() - t0),
+                              "source": {k: str(v)[:80] for k, v in source.items() if k in ("lesson", "phrase", "chat")}})
+            (images.dir / f"{doc['id']}.png").write_bytes(png_without_text(png))
+            return doc
+
+    @r.get("/images/{iid}.png")
+    async def image_file(iid: str):
+        get(images, iid)
+        p = images.dir / f"{iid}.png"
+        if not p.exists():
+            raise HTTPException(404, "not found")
+        return FileResponse(p, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+    @r.delete("/images/{iid}")
+    async def del_image(iid: str):
+        get(images, iid)
+        images.delete(iid)
+        (images.dir / f"{iid}.png").unlink(missing_ok=True)
+        return {"ok": True}
+
     @r.get("/calendar.ics")
     async def calendar_ics():
         """Tasks with a due date and lesson quizzes still to take, as an iCalendar file to import elsewhere."""
@@ -575,6 +623,29 @@ def setup(app, cfg, conductor, data):
 
     app.include_router(r)
     return speech
+
+
+IMAGE_SIZES = ("512x512", "768x768", "1024x1024", "768x1024", "1024x768")
+
+
+def png_without_text(png: bytes) -> bytes:
+    """Drop PNG text chunks (tEXt, zTXt, iTXt). Image servers can embed their whole generation script there,
+    file paths included, and a saved picture is meant to be shared."""
+    import struct
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        return png
+    out, i = [png[:8]], 8
+    while i + 8 <= len(png):
+        (n,), kind = struct.unpack(">I", png[i:i + 4]), png[i + 4:i + 8]
+        end = i + 12 + n
+        if end > len(png):
+            return png  # damaged: leave it as it came
+        if kind not in (b"tEXt", b"zTXt", b"iTXt"):
+            out.append(png[i:end])
+        i = end
+        if kind == b"IEND":
+            break
+    return b"".join(out)
 
 
 def _ics_text(s: str) -> str:

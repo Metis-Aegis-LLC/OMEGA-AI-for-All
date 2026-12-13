@@ -161,10 +161,21 @@
     return `<div class="card practice"><div class="section-label">Say it</div>
       <p class="hint">Hear each phrase (it slows down each time you press again), then say it. Words turn green when they're heard. It works best somewhere quiet.</p>
       ${l.practice.map((p, i) => `<div class="phrase" data-i="${i}"><div class="ph"><strong class="say">${esc(p.text)}</strong><small>${esc(p.meaning)}</small><div class="heard"></div></div>
-        <button class="mini hear">🔊 Hear</button><button class="mini say-btn">🎤 Say</button></div>`).join('')}</div>`;
+        <button class="mini hear">🔊 Hear</button><button class="mini say-btn">🎤 Say</button>
+        ${S.state?.image_model ? '<button class="mini pic-btn" title="Draw a picture of this phrase\'s meaning, as a flashcard">🎨 Picture</button>' : ''}
+        <div class="ph-pic"></div></div>`).join('')}</div>`;
   }
   function wirePractice(l) {
     const [target] = (l.language || 'en>en').split('>');
+    const showPic = (row, d) => {
+      row.querySelector('.ph-pic').innerHTML = `<figure><img src="${O.pictureUrl(d)}" alt="${esc(l.practice[+row.dataset.i].meaning)}" loading="lazy">
+        <figcaption class="hint">AI drawing, not a source</figcaption></figure>`;
+    };
+    if (S.state?.image_model) {
+      O.api(`/api/images?lesson=${encodeURIComponent(l.id)}`).then((pics) => {
+        [...pics].reverse().forEach((d) => { const row = root.querySelector(`.phrase[data-i="${d.source?.phrase}"]`); if (row) showPic(row, d); });
+      }).catch(() => {});
+    }
     O.$$('.phrase', root).forEach((row) => {
       const p = l.practice[+row.dataset.i];
       row.querySelector('.hear').onclick = async (e) => {
@@ -174,6 +185,16 @@
         try { await O.Speech.speak(p.text, { lang: target, speed }); e.target.textContent = '🔊 Slower'; }
         catch (err) { O.toast(O.explain(err.message).title, 4000); }
         e.target.disabled = false;
+      };
+      const picBtn = row.querySelector('.pic-btn');
+      if (picBtn) picBtn.onclick = async () => {
+        picBtn.disabled = true;
+        const stop = O.drawTicker(picBtn, '🎨');
+        try {
+          showPic(row, await O.draw(`A clear, friendly illustration of this everyday scene: ${p.meaning}. No text, no letters, no words anywhere in the picture.`,
+            { source: { lesson: l.id, phrase: row.dataset.i } }));
+        } catch (err) { row.querySelector('.ph-pic').replaceChildren(O.oopsBox(err.message)); }
+        stop(); picBtn.disabled = false; picBtn.textContent = '🎨 Again';
       };
       row.querySelector('.say-btn').onclick = async (e) => {
         if (!O.Speech.micOk()) { O.toast(O.Speech.micWhy(), 7000); return; }

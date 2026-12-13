@@ -1,7 +1,8 @@
 """omega-swap: a small stand-in for llama-swap that reads the same llama-swap.yaml.
 
 It keeps one model loaded at a time and loads whichever model a request names, unloading the previous
-one first. It adds three rules that matter on a small shared-memory node:
+one first. Image models work the same way: an OpenAI-style image server (such as stable-diffusion.cpp's
+sd-server) answers /v1/images/generations. It adds three rules that matter on a small shared-memory node:
 
 - Pre-flight before every load: no other inference server may be running, and MemAvailable must be at
   least the model's `minFreeMiB` (default 0 = no floor).
@@ -40,8 +41,8 @@ import yaml
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-INFERENCE_PATTERN = r"(^|/)(llama-server|ollama|vllm|koboldcpp)( |$)"
-PROXIED = ("/v1/chat/completions", "/v1/completions", "/v1/embeddings")
+INFERENCE_PATTERN = r"(^|/)(llama-server|ollama|vllm|koboldcpp|sd-server|sd-cli)( |$)"
+PROXIED = ("/v1/chat/completions", "/v1/completions", "/v1/embeddings", "/v1/images/generations")
 
 
 def mem_available_mib() -> int:

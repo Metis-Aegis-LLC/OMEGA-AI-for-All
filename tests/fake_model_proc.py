@@ -25,6 +25,16 @@ class H(BaseHTTPRequestHandler):
         if CRASH_AFTER and served > CRASH_AFTER:
             os._exit(9)
         text = f"hello from {NAME}"
+        if self.path == "/v1/images/generations":
+            png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=="
+            out = json.dumps({"created": 1, "output_format": "png", "data": [{"b64_json": png}],
+                              "prompt": body.get("prompt"), "size": body.get("size")}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            return
         if body.get("stream"):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")

@@ -43,13 +43,14 @@
       (m.files?.length ? `<div class="file-chips">${m.files.map((f) => `<span class="pill">📄 ${esc(f.name)}</span>`).join('')}</div>` : '') +
       `<div class="md">${m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : md(m.content)}</div>` +
       (m.figure ? `<img class="figure" src="${m.figure}${O.keyQ()}" alt="Figure">` : '') +
+      (m.picture ? `<img class="figure picture" src="/api/images/${m.picture}.png${O.keyQ()}" alt="${esc(m.prompt || 'Picture')}">` : '') +
       (m.figureError ? `<p class="progress-note">The figure code failed: ${esc(m.figureError)}</p>` : '') +
       (m.runOutputs ? `<div class="section-label">Step outputs</div>${m.runOutputs}` : '');
     if (m.error) {
       if (!m.content && !m.search) body.querySelector('.md')?.remove();
       body.append(O.oopsBox(m.error, { retry: i === C.messages.length - 1 && m.retry ? () => retry(m) : null }));
     }
-    if (m.role === 'assistant' && (m.content || m.search) && !m.error) {
+    if (m.role === 'assistant' && (m.content || m.search) && !m.error && !m.picture) {
       const bar = el('<div class="msg-actions"></div>');
       const hear = el('<button class="mini" title="Read it out loud">🔊 Hear it</button>');
       hear.onclick = () => hearIt(m, hear);
@@ -122,6 +123,11 @@
       img.src = url;
     });
   }
+  /** Another view hands Chat a picture (e.g. from the gallery): attach it and open Chat. */
+  O.chatAttach = async (blob, name) => {
+    C.attachments.push({ kind: 'image', name, url: await shrink(blob) });
+    await O.show('chat'); drawAttachments(); input.focus();
+  };
   async function addFiles(files) {
     for (const f of files.slice(0, 8)) {
       try {
@@ -189,14 +195,23 @@
     C.attachments = []; drawAttachments();
     const userMsg = { role: 'user', content: text, mode: C.mode, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) };
     C.messages.push(userMsg); feed.append(msgCard(userMsg, C.messages.length - 1));
-    const reply = { role: 'assistant', content: '', thinking: '', mode: C.mode, model: C.mode === 'agent' ? 'hermes' : C.model, tools: [] };
+    const drawWhat = C.mode === 'chat' && S.state?.image_model ? (/^\/draw\s+([\s\S]+)/i.exec(text) || [])[1]?.trim() : '';
+    const reply = { role: 'assistant', content: '', thinking: '', mode: C.mode, model: C.mode === 'agent' ? 'hermes' : drawWhat ? S.state.image_model : C.model, tools: [] };
     const card = msgCard(reply, -1); feed.append(card); feed.scrollTop = feed.scrollHeight;
     const body = card.querySelector('.body');
     const note = el(`<p class="progress-note">${C.mode === 'agent' ? 'Handing it to Hermes…' : 'Loading the model…'}</p>`); body.prepend(note);
-    const speak = S.prefs.speak_replies && C.mode !== 'search' ? O.Speech.queue({ onError: () => {} }) : null;
+    const speak = S.prefs.speak_replies && C.mode !== 'search' && !drawWhat ? O.Speech.queue({ onError: () => {} }) : null;
     let spoken = 0;
     setBusy(true);
     try {
+      if (drawWhat) {
+        const stop = O.drawTicker(note, 'Drawing (the chat model steps aside meanwhile)');
+        try {
+          const d = await O.draw(drawWhat, { source: { chat: C.session?.id || '' } });
+          Object.assign(reply, { picture: d.id, prompt: d.prompt, label: 'picture', content: `Drew: “${d.prompt}”` });
+        } finally { stop(); }
+        return;
+      }
       const history = C.messages.filter((m) => !m.plan && (m.role === 'user' || m.role === 'assistant') && !m.error)
         .map((m) => ({ role: m.role, content: m.search ? m.search.answer : m.content, images: m.images, files: m.files }));
       await O.postStream('/api/chat', { messages: history, mode: C.mode, model: C.model, thinking: $('#think-pick').value }, (ev) => {
@@ -216,6 +231,7 @@
       if (speak && reply.content.slice(spoken).trim()) speak.add(reply.content.slice(spoken));
     } catch (e) {
       reply.error = e.message; reply.retry = text;
+      if (drawWhat) delete reply.content;
       if (O.explain(e.message).kind !== 'locked') O.Settings.checkSoon();
     } finally {
       if (!reply.tools.length) delete reply.tools;
@@ -327,7 +343,8 @@
     const locked = !!S.locked;
     sendBtn.disabled = b || locked; planBtn.disabled = b || locked; input.disabled = locked;
     input.placeholder = locked ? 'Locked while the plan runs…' : C.mode === 'search' ? 'Ask a question to answer from sources…'
-      : C.mode === 'agent' ? 'Give Hermes a job: it can use tools, files and a shell…' : 'Ask, think out loud, or describe a job…';
+      : C.mode === 'agent' ? 'Give Hermes a job: it can use tools, files and a shell…'
+      : S.state?.image_model ? 'Ask, think out loud, describe a job, or /draw a picture…' : 'Ask, think out loud, or describe a job…';
     $('#status-note').innerHTML = locked ? '<span class="locked-note">Locked: a plan is running</span>' : b ? 'Working…' : 'Enter to send · Shift+Enter for a new line';
   }
   C.setBusy = setBusy;

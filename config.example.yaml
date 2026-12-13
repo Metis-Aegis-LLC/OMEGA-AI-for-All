@@ -11,6 +11,11 @@ access_key: ""
 # Optional HTTPS. Browsers only allow the microphone (Say it, Talk, dictation) on https or on the computer
 # itself. On a tailnet, `tailscale cert <this machine's tailnet name>` makes the two files (note: certificates
 # are public records, so the machine's tailnet name becomes public). Open OMEGA at https://<that name>:<port>.
+# Optional picture model: a name in the swapper's config for an OpenAI-style image server (for example
+# stable-diffusion.cpp's sd-server with Z-Image-Turbo). It loads like any model, so it swaps out the chat model.
+image_model: ""
+image_size: 768x768
+
 tls_cert: ""
 tls_key: ""
 

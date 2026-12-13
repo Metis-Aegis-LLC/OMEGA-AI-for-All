@@ -112,6 +112,18 @@
         else push(`m:${m.name}`, { state: 'ok', name: m.name, sub, desc,
           detail: `Ready · loads when needed${m.load_seconds ? ` (about ${Math.round(m.load_seconds)} s)` : ''}${sw.current ? `, swapping out “${sw.current}”` : ''}`, actions: [test] });
       });
+      const im = st.image;
+      if (im) {
+        const name = 'Picture model', sub = im.name;
+        if (!sw.ok) push('image', { state: 'idle', name, sub, detail: 'Unknown until the swapper answers' });
+        else if (im.crashed) push('image', { state: 'bad', name, sub, detail: 'Switched off after a crash',
+          fix: 'For safety it stays off until a person allows it again.',
+          actions: [['Allow loading again', (b, r) => clearCrash(im, b, r), 'accent']] });
+        else if (!im.listed) push('image', { state: 'bad', name, sub, detail: "The swapper doesn't have this model",
+          fix: 'Add it to llama-swap.yaml on the node, or clear image_model in config.yaml.' });
+        else push('image', { state: 'ok', name, sub, detail: im.loaded ? 'Loaded · Pictures, /draw in Chat and lesson pictures work'
+          : 'Ready · loads when you draw, swapping out the chat model (about a minute per picture)' });
+      }
       const h = st.hermes;
       if (!h.enabled) push('hermes', { state: 'idle', name: 'Hermes Agent', detail: 'Turned off in config.yaml. Agent mode and tool steps are off.' });
       else if (h.ok) push('hermes', { state: 'ok', name: 'Hermes Agent', detail: 'Running · Agent mode and plan tool steps work' });

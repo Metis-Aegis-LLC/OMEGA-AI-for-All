@@ -237,3 +237,38 @@ def test_calendar_lists_a_waiting_quiz_with_a_long_title():
     unfolded = body.replace("\r\n ", "")
     assert "SUMMARY:Recall quiz: Pedir en un café — " + "ñ" * 60 in unfolded
     assert all(len(line.encode()) <= 75 for line in body.split("\r\n"))
+
+
+def test_pictures_are_drawn_saved_listed_and_deleted(client, cfg):
+    r = client.post("/api/images", json={"prompt": "a cat"})
+    assert r.status_code == 503 and "image_model" in r.json()["detail"]
+    cfg.image_model = "image"
+    assert client.get("/api/state").json()["image_model"] == "image"
+    assert client.post("/api/images", json={"prompt": "a cat", "size": "999x1"}).status_code == 422
+    doc = client.post("/api/images", json={"prompt": "  a  space cat ", "source": {"lesson": "L1", "phrase": 2, "evil": "x"}}).json()
+    assert doc["prompt"] == "a space cat" and doc["size"] == "768x768" and doc["source"] == {"lesson": "L1", "phrase": "2"}
+    assert fake_llm.CALLS[-1]["model"] == "image" and fake_llm.CALLS[-1]["size"] == "768x768"
+    png = client.get(f"/api/images/{doc['id']}.png")
+    assert png.status_code == 200 and png.content.startswith(b"\x89PNG")
+    assert [d["id"] for d in client.get("/api/images?lesson=L1").json()] == [doc["id"]]
+    assert client.get("/api/images?lesson=other").json() == []
+    bad = client.post("/api/images", json={"prompt": "please fail"})
+    assert bad.status_code == 502 and "16384 MiB" in bad.json()["detail"]
+    assert client.delete(f"/api/images/{doc['id']}").json() == {"ok": True}
+    assert client.get(f"/api/images/{doc['id']}.png").status_code == 404
+    assert client.get("/api/images/../../config.png").status_code == 404
+
+
+def test_saved_pictures_carry_no_generation_text():
+    import struct, zlib
+    from omega.api import png_without_text
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+           + chunk(b"iTXt", b"dgl\0\0\0\0\0model_path = /home/someone/models/x.gguf")
+           + chunk(b"tEXt", b"parameters\0a cat") + chunk(b"IDAT", zlib.compress(b"\0\0\0\0")) + chunk(b"IEND", b""))
+    clean = png_without_text(png)
+    assert b"/home/" not in clean and b"parameters" not in clean
+    assert b"IHDR" in clean and b"IDAT" in clean and clean.endswith(chunk(b"IEND", b""))
+    assert png_without_text(b"not a png") == b"not a png"

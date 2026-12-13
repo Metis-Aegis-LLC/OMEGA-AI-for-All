@@ -80,6 +80,24 @@ class LLM:
                 await on_progress(ch)
         return strip_think("".join(parts))
 
+    async def image(self, model: str, prompt: str, size: str, timeout_s: float = 1800.0) -> bytes:
+        """One picture from an OpenAI-style /images/generations endpoint, as PNG bytes."""
+        import base64
+        body = {"model": model, "prompt": prompt, "size": size, "n": 1, "output_format": "png"}
+        async with httpx.AsyncClient(timeout=httpx.Timeout(connect=30.0, read=timeout_s, write=60.0, pool=30.0),
+                                     trust_env=False) as client:
+            r = await client.post(f"{self.base_url}/images/generations", headers=self._headers(), json=body)
+        if r.status_code != 200:
+            try:
+                msg = r.json().get("error", {}).get("message") or r.text
+            except ValueError:
+                msg = r.text
+            raise RuntimeError(f"HTTP {r.status_code}: {str(msg)[:300]}")
+        data = r.json().get("data") or []
+        if not data or not data[0].get("b64_json"):
+            raise RuntimeError("the image server returned no picture")
+        return base64.b64decode(data[0]["b64_json"])
+
     async def models(self) -> list[str]:
         async with httpx.AsyncClient(timeout=httpx.Timeout(15.0)) as client:
             r = await client.get(f"{self.base_url}/models", headers=self._headers())

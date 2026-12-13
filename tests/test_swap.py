@@ -90,3 +90,21 @@ def test_memory_guard_stops_the_model_and_keeps_it_down(tmp_path, monkeypatch):
         free["mib"] = 20000
         r = ask(c, "chat")
         assert r.status_code == 503 and "stays down" in r.text   # not reloaded on its own
+
+
+def test_image_models_swap_like_any_other(tmp_path, monkeypatch):
+    sw, c = make(tmp_path, {"chat": {}, "image": {}}, monkeypatch)
+    with c:
+        assert "hello from chat" in ask(c, "chat").text
+        chat = sw.proc
+        r = c.post("/v1/images/generations", json={"model": "image", "prompt": "a cat", "size": "512x512"})
+        assert r.status_code == 200 and r.json()["data"][0]["b64_json"].startswith("iVBOR")
+        assert chat.poll() is not None and c.get("/running").json()["current"] == "image"
+
+
+def test_image_servers_count_as_inference_processes():
+    import re
+    rx = re.compile(swap.INFERENCE_PATTERN)
+    assert rx.search("/home/x/builds/stable-diffusion.cpp/build/bin/sd-server ")
+    assert rx.search("sd-cli ")
+    assert not rx.search("/usr/bin/vsd-serverless ")

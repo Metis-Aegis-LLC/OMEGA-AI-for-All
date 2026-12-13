@@ -70,6 +70,9 @@ class Config:
     figures: Figures = field(default_factory=Figures)
     # Models that can see images (llama-server with --mmproj).
     vision_models: list[str] = field(default_factory=lambda: ["chat"])
+    # A picture model in the swapper (an OpenAI-style /v1/images/generations server), e.g. "image". Empty = off.
+    image_model: str = ""
+    image_size: str = "768x768"
     # Per-model request fields for thinking off / low / on. "default" applies to models not listed.
     # llama.cpp's Qwen templates take a top-level reasoning_effort; Gemma ignores it.
     thinking: dict = field(default_factory=dict)

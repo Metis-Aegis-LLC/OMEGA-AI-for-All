@@ -45,6 +45,11 @@ Made by [Metis Aegis](https://github.com/Metis-Aegis-LLC). It looks and verifies
 - **Notes & tasks**: Markdown notes with AI help (tidy, summarise, continue, find to-dos), a task
   list with due dates, and a **calendar** of due tasks and lesson quiz times. "Export .ics" saves them
   as a calendar file for a phone or another calendar app.
+- **Pictures**: draw on the node with a picture model (Z-Image-Turbo through stable-diffusion.cpp on our
+  test node: about a minute for a 768-pixel square). A gallery keeps them; **Use in chat** hands one to
+  a model that sees, `/draw …` works in Chat, and each **Say it** phrase can get a flashcard picture,
+  labelled as an AI drawing and never used as a source. The picture model loads like any other model,
+  so it swaps out the chat model while it draws.
 - **Tools**: a scientific calculator and the periodic table (IUPAC 2024 atomic weights), from Pŷr.
 
 Speech runs on the node with [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx): Supertonic 3 speaks
