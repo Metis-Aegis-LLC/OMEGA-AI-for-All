@@ -39,6 +39,8 @@ from . import adapters as A
 from . import env as E
 
 LLAMA_TAGS = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+TAG_RE = r"b\d+|v\d+\.\d+\.\d+"  # llama.cpp release tags: build numbers, and since late 2026 versions too
+LLAMA_LATEST = "https://github.com/ggml-org/llama.cpp/releases/latest"  # redirects to .../tag/<tag>; no API limit
 
 
 class Stop(Exception):
@@ -230,29 +232,55 @@ def free_port() -> int:
 
 
 def llama_tag(server: str) -> str:
-    """The llama.cpp release a llama-server binary was built from (bNNNN), or ""."""
+    """The llama.cpp release a llama-server binary was built from (bNNNN or vX.Y.Z), or ""."""
     try:
         p = subprocess.run([server, "--version"], capture_output=True, text=True, timeout=30)
-        m = re.search(r"version:\s*(\d+)", p.stdout + p.stderr)
-        return f"b{m.group(1)}" if m else ""
     except (OSError, subprocess.SubprocessError):
+        return ""
+    return tag_from_version(p.stdout + p.stderr)
+
+
+def tag_from_version(text: str) -> str:
+    """llama-server --version output to a release tag. Builds made without llama.cpp's git history report a
+    meaningless "version: 1": that gives "" and the latest release is used instead."""
+    m = re.search(r"version:\s*v?(\d+\.\d+\.\d+)\b", text)
+    if m:
+        return f"v{m.group(1)}"
+    m = re.search(r"version:\s*(\d+)\b", text)
+    return f"b{m.group(1)}" if m and int(m.group(1)) >= 1000 else ""
+
+
+def latest_llama_tag() -> str:
+    """The latest llama.cpp release tag. GitHub's own release page redirect first (no rate limit), then the API
+    (60 calls an hour without a token, so GITHUB_TOKEN is sent when it is set)."""
+    try:
+        r = httpx.head(LLAMA_LATEST, timeout=30, follow_redirects=False)
+        m = re.search(r"/releases/tag/(%s)$" % TAG_RE, r.headers.get("location", ""))
+        if m:
+            return m.group(1)
+    except httpx.HTTPError:
+        pass
+    token = os.environ.get("GITHUB_TOKEN", "")
+    try:
+        r = httpx.get(LLAMA_TAGS, timeout=30, follow_redirects=True,
+                      headers={"Authorization": f"Bearer {token}"} if token else {})
+        tag = r.json().get("tag_name", "") if r.status_code == 200 else ""
+        return tag if re.fullmatch(TAG_RE, tag or "") else ""
+    except (httpx.HTTPError, ValueError):
         return ""
 
 
 def llama_src(tools: Path, server: str, log) -> Path:
     """llama.cpp's own GGUF converter (convert_hf_to_gguf.py with its gguf-py), from the release matching the
-    llama-server that will run the model, else the latest release. Downloaded once."""
+    llama-server that will run the model, else the latest release, else llama.cpp's main branch. Downloaded once."""
     tags = [t for t in (llama_tag(server) if server else "",) if t]
-    try:
-        latest = httpx.get(LLAMA_TAGS, timeout=30, follow_redirects=True).json().get("tag_name", "")
-        tags.append(latest)
-    except (httpx.HTTPError, ValueError):
-        pass
-    for tag in tags:
+    tags += [t for t in (latest_llama_tag(),) if t and t not in tags]
+    for tag in tags + ["master"]:   # the main branch last, if no release could be found or fetched
         dest = tools / f"llama.cpp-{tag}"
         if (dest / "convert_hf_to_gguf.py").exists():
             return dest
-        url = f"https://github.com/ggml-org/llama.cpp/archive/refs/tags/{tag}.tar.gz"
+        kind = "heads" if tag == "master" else "tags"
+        url = f"https://github.com/ggml-org/llama.cpp/archive/refs/{kind}/{tag}.tar.gz"
         try:
             log(f"Fetching llama.cpp {tag}'s converter ({url})")
             with httpx.stream("GET", url, timeout=httpx.Timeout(30, read=300), follow_redirects=True) as r:

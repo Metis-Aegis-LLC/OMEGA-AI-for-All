@@ -308,3 +308,28 @@ def test_llamafactory_on_cpu_loads_in_float32(tmp_path, monkeypatch):
     assert lf.env({})["OMP_NUM_THREADS"].isdigit()
     monkeypatch.setattr(lf, "info", lambda: {"torch_plan": {"device": "rocm", "gfx": "gfx1151"}})
     assert "llamafactory-cli" in lf.command(tmp_path / "c.yaml", tmp_path)[0]
+
+
+def test_llama_tag_from_version():
+    from omega.train.driver import tag_from_version
+    assert tag_from_version("version: 13171 (5e1f2a3)\nbuilt with cc") == "b13171"
+    assert tag_from_version("version: 1.1.1 (5e1f2a3)") == "v1.1.1"
+    assert tag_from_version("version: v1.2.0-b13200") == "v1.2.0"
+    assert tag_from_version("version: 1 (unknown)") == ""      # a build without git history: use the latest
+    assert tag_from_version("") == ""
+
+
+def test_converter_falls_back_to_main_branch(tmp_path, monkeypatch):
+    from omega.train import driver as d
+    asked = []
+
+    class Resp:
+        status_code = 404
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    monkeypatch.setattr(d, "latest_llama_tag", lambda: "")
+    monkeypatch.setattr(d.httpx, "stream", lambda m, url, **k: asked.append(url) or Resp())
+    with pytest.raises(RuntimeError):
+        d.llama_src(tmp_path, "", lambda *_: None)
+    assert asked == ["https://github.com/ggml-org/llama.cpp/archive/refs/heads/master.tar.gz"]
