@@ -53,6 +53,14 @@ def test_full_run_sequential_models_and_readout(cfg):
     assert order == [("coder", False), ("chat", False), ("hermes-agent", True), ("chat", False), ("chat", False)]
     log = (d / "run.log").read_text()
     assert "Tool: write_file" in log and "Readout written" in log and "Lock released" in log
+    # Each Hermes tool call is logged once, with its label, and never as "completed".
+    assert log.count("Tool: write_file") == 1 and "Tool: write_file notes.md" in log
+    assert "completed" not in log
+    # A step that takes a figure step as input gets the PNG's real path, not just "2.png".
+    hermes_call = next(x for x in fake_llm.CALLS if x["path"].startswith("/hermes"))
+    assert str((d / "out/2.png").resolve()) in hermes_call["messages"][-1]["content"]
+    # Works with or without llama-swap, so the log doesn't claim llama-swap is there.
+    assert "Asking llama-swap" not in log
 
 
 def test_resume_skips_done_steps(cfg):

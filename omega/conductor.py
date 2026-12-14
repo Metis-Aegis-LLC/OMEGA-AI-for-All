@@ -211,6 +211,11 @@ class Conductor:
             text = self.read_output(plan["run_id"], prev) or "(no output)"
             if len(text) > MAX_INPUT_CHARS:
                 text = text[:MAX_INPUT_CHARS] + "\n…(cut for length)"
+            png = self.dir(plan["run_id"]) / f"out/{i}.png"
+            if prev["type"] == "figure" and prev["status"] == "done" and png.exists():
+                # The figure's markdown links "N.png" relative to the run folder, which a later
+                # step (Hermes especially) can't find. Give it the file itself.
+                text = f"FIGURE FILE (PNG, already rendered; copy it, don't redraw it): {png.resolve()}\n\n{text}"
             parts.append(f"OUTPUT OF STEP {i} ({prev['title']}):\n{text}")
         return "\n\n".join(parts)
 
@@ -249,7 +254,7 @@ class Conductor:
         progress = self._progress(run_id, label, step["model"])
 
         if step["type"] == "model":
-            self.log(run_id, label, step["model"], "Asking llama-swap for this model (loads it if needed)")
+            self.log(run_id, label, step["model"], "Sending the step to the model (llama-swap loads it first if needed)")
             return await self.llm.complete(step["model"], [{"role": "system", "content": P.STEP_SYSTEM},
                                                             {"role": "user", "content": user}], on_progress=progress)
 
@@ -295,9 +300,16 @@ class Conductor:
             if ch.kind == "event":
                 try:
                     obj = json.loads(ch.text)
-                    detail = obj.get("tool") or obj.get("name") or obj.get("label") or obj.get("message") or ch.event
-                    preview = obj.get("preview") or obj.get("args") or ""
-                    self.log(run_id, label, model, f"Tool: {detail} {str(preview)[:120]}".strip())
+                    status = str(obj.get("status") or "").lower()
+                    # Hermes sends each tool call twice: status "running" (with a label), then
+                    # "completed". Log the start once, and the end only when it went wrong.
+                    if status in ("completed", "complete", "done", "success", "succeeded"):
+                        return
+                    detail = obj.get("tool") or obj.get("name") or obj.get("message") or ch.event
+                    preview = obj.get("label") or obj.get("preview") or obj.get("args") or ""
+                    if status in ("failed", "error"):
+                        preview = f"failed {obj.get('error') or preview}".strip()
+                    self.log(run_id, label, model, f"Tool: {detail} {' '.join(str(preview).split())[:120]}".strip())
                 except Exception:
                     self.log(run_id, label, model, f"{ch.event}: {ch.text[:150]}")
                 return

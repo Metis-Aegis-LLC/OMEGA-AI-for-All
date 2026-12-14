@@ -24,7 +24,7 @@ PLAN = {
     "steps": [
         {"type": "model", "model": "coder", "title": "Derive", "prompt": "Derive T = 2*pi*sqrt(L/g).", "inputs": []},
         {"type": "figure", "model": "chat", "title": "Plot", "prompt": "Plot T vs L for L in 0.1..2 m.", "inputs": [1]},
-        {"type": "hermes", "title": "Write file", "prompt": "Save the formula to notes.md", "inputs": [1]},
+        {"type": "hermes", "title": "Write file", "prompt": "Save the formula and plot to notes.md", "inputs": [1, 2]},
         {"type": "model", "model": "chat", "title": "Check", "prompt": "Check step 1.", "inputs": [1, 2]},
     ],
 }
@@ -78,12 +78,15 @@ def make_app() -> FastAPI:
     async def completions(request: Request):
         body = await request.json()
         path = request.url.path
-        CALLS.append({"model": body["model"], "path": path, "t": time.time()})
+        CALLS.append({"model": body["model"], "path": path, "t": time.time(), "messages": body["messages"]})
         text = reply_for(body["model"], body["messages"], path)
 
         async def gen():
             if path.startswith("/hermes"):
-                yield "data: " + json.dumps({"object": "hermes.tool.progress", "tool": "write_file", "preview": "notes.md"}) + "\n\n"
+                # The real Hermes API server sends each tool call as two named SSE events.
+                for ev in ({"tool": "write_file", "label": "notes.md", "toolCallId": "t1", "status": "running"},
+                           {"tool": "write_file", "toolCallId": "t1", "status": "completed"}):
+                    yield "event: hermes.tool.progress\ndata: " + json.dumps(ev) + "\n\n"
             yield "data: " + json.dumps({"object": "chat.completion.chunk", "choices": [{"delta": {"reasoning_content": "thinking..."}}]}) + "\n\n"
             for i in range(0, len(text), 40):
                 await asyncio.sleep(float(os.environ.get("FAKE_DELAY", "0")))
