@@ -183,3 +183,27 @@ def test_config_reads_the_new_keys(tmp_path):
     assert c.local_models is False and c.training is False and c.image_model == ""
     assert set(c.models) == {"main", "far"} and c.models["far"] == "Far"
     assert set(c.participants) == {"friend"} and c.participants["friend"].speaker_token == "t"
+
+
+def test_searxng_results_without_a_host_are_left_out():
+    import asyncio
+
+    from omega.config import Search
+    from omega.pyr.retrieval import Retriever
+
+    class R(Retriever):
+        def __init__(self):
+            self.cfg = Search(searxng_url="http://s")
+
+        async def _get_json(self, http, url, params):
+            long = "x" * 80
+            return {"results": [{"url": "http:///go/v1/abc", "title": "a", "content": long},
+                                {"url": "https://example.org/p", "title": "b", "content": long}]}
+
+        async def _cached(self, key, fetch):
+            return await fetch()
+
+        def _key(self, *a):
+            return "k"
+    out = asyncio.run(R()._searxng(None, "q"))
+    assert [o["url"] for o in out] == ["https://example.org/p"]
