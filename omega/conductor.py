@@ -15,7 +15,7 @@ from pathlib import Path
 from . import prompts as P
 from .figures import FIGURE_RULES, extract_code, render
 from .approvals import Approvals
-from .llm import LLM, Chunk
+from .llm import LLM, Chunk, Router
 from .pyr import search as pyr_search
 
 STEP_TYPES = {"model", "hermes", "figure", "search"}
@@ -39,7 +39,7 @@ class Conductor:
     def connect(self) -> None:
         """Clients for the model server and Hermes, from the current settings (again after the setup wizard)."""
         cfg = self.cfg
-        self.llm = LLM(cfg.llm.base_url, cfg.llm.api_key, cfg.llm.timeout_s)
+        self.llm = Router.from_config(cfg)  # remote models go to their node; with local models off, nothing loads here
         self.hermes = LLM(cfg.hermes.base_url, cfg.hermes.api_key, cfg.hermes.timeout_s)
         self.approvals = Approvals(cfg.hermes.base_url, cfg.hermes.api_key, cfg.data / "approvals.jsonl",
                                    cfg.hermes.approval_timeout_s, notify=self._approval_note)

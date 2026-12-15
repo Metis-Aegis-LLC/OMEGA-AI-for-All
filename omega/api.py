@@ -94,7 +94,8 @@ def setup(app, cfg, conductor, data):
     @r.post("/sessions")
     async def new_session(body: dict):
         return sessions.put({"title": (body.get("title") or "New chat")[:80], "messages": body.get("messages") or [],
-                             "sheet": body.get("sheet"), "model": body.get("model")})
+                             "sheet": body.get("sheet"), "model": body.get("model"),
+                             "participant_conv": body.get("participant_conv")})
 
     @r.get("/sessions/{sid}")
     async def get_session(sid: str):
@@ -103,7 +104,7 @@ def setup(app, cfg, conductor, data):
     @r.put("/sessions/{sid}")
     async def put_session(sid: str, body: dict):
         s = get(sessions, sid)
-        for k in ("title", "messages", "sheet", "model", "pinned"):
+        for k in ("title", "messages", "sheet", "model", "pinned", "participant_conv"):
             if k in body:
                 s[k] = body[k]
         s["messages"] = s.get("messages", [])[-200:]

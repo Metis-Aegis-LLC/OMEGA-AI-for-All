@@ -24,6 +24,7 @@ from . import phone as phone_mod
 from . import setup_api
 from . import swap as swap_mod
 from .train import api as train_api
+from . import participants as participants_api
 from .conductor import Busy, Conductor
 from .figures import FENCE, render
 from .pyr import search as pyr_search
@@ -83,7 +84,9 @@ def create_app(cfg=None) -> FastAPI:
                 "models": {**cfg.models, **trained_models()}, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
                 "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models, "hermes_vision": cfg.hermes.enabled and cfg.hermes.sees_pictures,
                 "image_model": cfg.image_model, "image_size": cfg.image_size, "image_models": cfg.picture_models(),
-                "version": "0.4", "launched": bool(os.environ.get("OMEGA_LAUNCHED"))}
+                "version": "0.4", "launched": bool(os.environ.get("OMEGA_LAUNCHED")),
+                "local_models": cfg.local_models, "training": cfg.training,
+                "participants": {n: p.description for n, p in cfg.participants.items()}}
 
     @app.post("/api/quit")
     async def quit_app():
@@ -93,7 +96,7 @@ def create_app(cfg=None) -> FastAPI:
             raise HTTPException(409, "OMEGA wasn't opened as the app; stop it where it was started.")
         if conductor.active:
             raise HTTPException(409, "a plan is running; cancel it or wait, then quit")
-        act = app.state.train_jobs.active()
+        act = app.state.train_jobs.active() if app.state.train_jobs else None
         if act:  # quitting the app stops a training run too (its checkpoints allow a resume)
             await asyncio.to_thread(app.state.train_jobs.cancel, app.state.train_jobs.find(act["id"]))
         asyncio.get_running_loop().call_later(0.5, os._exit, 0)
@@ -185,6 +188,8 @@ def create_app(cfg=None) -> FastAPI:
     @app.post("/api/system/models/{name}/clear")
     async def clear_crash(name: str):
         """A person pressed "Allow loading again": clear omega-swap's crash marker. Nothing is loaded here."""
+        if not cfg.local_models:
+            raise HTTPException(409, "local models are off on this node: OMEGA doesn't load or unload models here")
         if name not in cfg.picture_models():
             known_model(name)
         try:
@@ -198,6 +203,8 @@ def create_app(cfg=None) -> FastAPI:
     @app.post("/api/system/unload")
     async def unload_model():
         """A person pressed "Free the memory": ask omega-swap to unload whatever is loaded. Nothing restarts."""
+        if not cfg.local_models:
+            raise HTTPException(409, "local models are off on this node: OMEGA doesn't load or unload models here")
         if conductor.active:
             raise HTTPException(409, "a plan is running; unload after it finishes")
         try:
@@ -308,10 +315,16 @@ def create_app(cfg=None) -> FastAPI:
 
     api_mod.setup(app, cfg, conductor, cfg.data)
     setup_api.setup(app, cfg, conductor)
-    train_api.setup(app, cfg, swap_root)
+    if cfg.training:
+        train_api.setup(app, cfg, swap_root)
+    else:
+        app.state.train_jobs = None  # training is off on this node: no /api/train routes at all
+    participants_api.setup(app, cfg)
 
     def trained_models() -> dict:
         """Models trained in the Training tab and loaded into the swapper, for Chat's model list."""
+        if not cfg.local_models:
+            return {}
         sc = cfg.swap_config_path()
         tf = swap_mod.trained_path(sc) if sc else None
         if not tf or not tf.exists():

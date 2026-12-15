@@ -69,3 +69,25 @@ search:
 figures:
   timeout_s: 60
   memory_mb: 2048
+
+# ---- Other nodes, and external participants (all optional) ----
+# false: this node loads no models at all. No swapper is started, "free the memory" is off, picture models are off,
+# and only the chat model (an already-running server that OMEGA just calls) and remote_models can be used.
+local_models: true
+# false: the Training tab and its routes are off on this node.
+training: true
+# Models served by another node (for example another OMEGA's swapper over your tailnet). OMEGA only calls them.
+remote_models: {}
+#  coder:
+#    base_url: http://<other node>:8080/v1
+#    api_key: ""
+#    description: A coding model, on the other node.
+# External participants: minds with their own memory and rules that OMEGA talks to but doesn't run.
+# OMEGA sends one message per turn, with the key and a signed speaker token from the participant's operator, and shows
+# the reply. A conversation the participant closes stays closed. See docs/participants.md.
+participants: {}
+#  friend:
+#    url: http://<host>:<port>/v1/participant
+#    key: <the participant's key>
+#    speaker_token: <your signed identity token, from the participant's operator>
+#    description: Someone to talk with.

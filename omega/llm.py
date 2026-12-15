@@ -113,3 +113,44 @@ def strip_think(text: str) -> str:
     if "</think>" in text:
         text = text.split("</think>", 1)[1]
     return text.strip()
+
+
+class Router:
+    """The model client OMEGA uses: each model name goes to its own endpoint. Remote models (config remote_models) go
+    to their node; everything else goes to the main server. With local models off, a name that is neither the chat model
+    nor remote is refused before any request, so nothing on this node is ever asked to load it."""
+
+    def __init__(self, main: LLM, remotes: dict[str, LLM] | None = None, allowed: set[str] | None = None):
+        self.main, self.remotes, self.allowed = main, dict(remotes or {}), allowed
+        self.base_url, self.api_key = main.base_url, main.api_key
+
+    @classmethod
+    def from_config(cls, cfg) -> "Router":
+        main = LLM(cfg.llm.base_url, cfg.llm.api_key, cfg.llm.timeout_s)
+        remotes = {n: LLM(r.base_url, r.api_key, r.timeout_s) for n, r in (cfg.remote_models or {}).items()}
+        allowed = None if cfg.local_models else {cfg.llm.chat_model, *remotes}
+        return cls(main, remotes, allowed)
+
+    def pick(self, model: str) -> LLM:
+        if model in self.remotes:
+            return self.remotes[model]
+        if self.allowed is not None and model not in self.allowed:
+            raise RuntimeError(f"{model}: not served here (local models are off on this node, and it isn't a remote model)")
+        return self.main
+
+    def is_remote(self, model: str) -> bool:
+        return model in self.remotes
+
+    async def stream(self, model: str, messages: list[dict], headers: dict | None = None, **params):
+        async for ch in self.pick(model).stream(model, messages, headers=headers, **params):
+            yield ch
+
+    async def complete(self, model: str, messages: list[dict], headers: dict | None = None, on_progress=None, **params):
+        return await self.pick(model).complete(model, messages, headers=headers, on_progress=on_progress, **params)
+
+    async def image(self, model: str, prompt: str, size: str, timeout_s: float = 1800.0) -> bytes:
+        return await self.pick(model).image(model, prompt, size, timeout_s)
+
+    async def models(self) -> list[str]:
+        """The main server's model list, plus the remote names (not checked here)."""
+        return [*(await self.main.models()), *[n for n in self.remotes]]

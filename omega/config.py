@@ -50,6 +50,29 @@ class Figures:
 
 
 @dataclass
+class Remote:
+    """A model served by another node's OpenAI-compatible endpoint (for example another OMEGA's swapper).
+    OMEGA only calls it; it never loads or unloads it."""
+    base_url: str = ""
+    api_key: str = ""
+    description: str = ""
+    timeout_s: float = 900.0
+
+
+@dataclass
+class Participant:
+    """An external conversational participant: a mind with its own memory and rules, reached over HTTP. OMEGA sends one
+    message per turn and shows the reply. It never loads, unloads, pauses or trains a participant (it has no way to)."""
+    url: str = ""
+    key: str = ""
+    # An opaque, signed identity token for the person using this OMEGA, issued by the participant's operator.
+    # Sent with every turn; the participant decides who is speaking from it, never from the message text.
+    speaker_token: str = ""
+    description: str = ""
+    timeout_s: float = 900.0
+
+
+@dataclass
 class Config:
     assistant_name: str = "OMEGA"
     host: str = "127.0.0.1"
@@ -98,6 +121,25 @@ class Config:
             if p.exists():
                 return p
         return None
+    # false: this node loads no models. The swapper is never started, "free the memory" and crash-clearing are off,
+    # picture models are off, and only the chat model (an already-running server OMEGA just calls) and remote_models
+    # can be used.
+    local_models: bool = True
+    # false: the Training tab and its /api/train routes are off.
+    training: bool = True
+    # Models on other nodes: name -> {base_url, api_key, description}. Plan steps can use them like local ones.
+    remote_models: dict = field(default_factory=dict)
+    # External participants: name -> {url, key, speaker_token, description}.
+    participants: dict = field(default_factory=dict)
+
+    def usable_models(self) -> dict:
+        """Every model name OMEGA may call, as name: description."""
+        out = dict(self.models) if self.local_models else {
+            k: v for k, v in self.models.items() if k == self.llm.chat_model}
+        if not self.local_models and self.llm.chat_model not in out:
+            out[self.llm.chat_model] = "The chat model."
+        out.update({k: (r.description or "A model on another node.") for k, r in self.remote_models.items()})
+        return out
     # Per-model request fields for thinking off / low / on. "default" applies to models not listed.
     # llama.cpp's Qwen templates take a top-level reasoning_effort; Gemma ignores it.
     thinking: dict = field(default_factory=dict)
@@ -149,6 +191,13 @@ def load(path: str | os.PathLike | None = None) -> Config:
             cfg.search = _fill(Search, v)
         elif k == "figures":
             cfg.figures = _fill(Figures, v)
+        elif k == "remote_models":
+            cfg.remote_models = {str(n): _fill(Remote, r) for n, r in (v or {}).items() if (r or {}).get("base_url")}
+        elif k == "participants":
+            cfg.participants = {str(n): _fill(Participant, r) for n, r in (v or {}).items() if (r or {}).get("url")}
         elif hasattr(cfg, k) and k not in ("source", "first_run"):
             setattr(cfg, k, v)
+    if not cfg.local_models:
+        cfg.image_model, cfg.image_models = "", {}
+    cfg.models = cfg.usable_models()
     return cfg

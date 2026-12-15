@@ -10,8 +10,9 @@
     const firstUser = C.messages.find((m) => m.role === 'user');
     const title = firstUser ? firstUser.content.replace(/\s+/g, ' ').slice(0, 60) || 'Pictures' : 'New chat';
     const slim = C.messages.map((m) => ({ ...m, images: m.images ? m.images.map((u) => u.length > 400_000 ? null : u).filter(Boolean) : undefined }));
-    if (!C.session) C.session = await O.post('/api/sessions', { title, messages: slim, model: C.model });
-    else await O.api(`/api/sessions/${C.session.id}`, { method: 'PUT', body: JSON.stringify({ title: C.session.title === 'New chat' ? title : C.session.title, messages: slim, model: C.model }) });
+    const pc = C.participantConv || undefined;
+    if (!C.session) C.session = await O.post('/api/sessions', { title, messages: slim, model: C.model, participant_conv: pc });
+    else await O.api(`/api/sessions/${C.session.id}`, { method: 'PUT', body: JSON.stringify({ title: C.session.title === 'New chat' ? title : C.session.title, messages: slim, model: C.model, participant_conv: pc }) });
     if (C.session.title === 'New chat') C.session.title = title;
     localStorage.setItem('omega.session', C.session.id);
     if (O.view === 'chat') O.refreshList();
@@ -19,13 +20,13 @@
   async function openSession(id) {
     try {
       const s = await O.api(`/api/sessions/${id}`);
-      C.session = s; C.messages = s.messages || [];
-      if (s.model && S.state?.models[s.model]) { C.model = s.model; $('#model-pick').value = s.model; }
+      C.session = s; C.messages = s.messages || []; C.participantConv = s.participant_conv || null;
+      if (s.model && (S.state?.models[s.model] || (S.state?.participants || {})[participantOf(s.model)])) { C.model = s.model; $('#model-pick').value = s.model; }
       localStorage.setItem('omega.session', id);
     } catch { C.session = null; C.messages = []; }
     renderAll(); O.refreshList();
   }
-  function newChat() { C.session = null; C.messages = []; localStorage.removeItem('omega.session'); renderAll(); O.refreshList(); input.focus(); }
+  function newChat() { C.session = null; C.messages = []; C.participantConv = null; localStorage.removeItem('omega.session'); renderAll(); O.refreshList(); input.focus(); }
   C.newChat = newChat;
 
   // ---- rendering ---------------------------------------------------------------------------------
@@ -34,7 +35,7 @@
   function msgCard(m, i) {
     const legacy = !m.error && m.role === 'assistant' && /\*Something went wrong: ([^*]+)\*$/.exec(m.content || '');
     if (legacy) m = { ...m, error: legacy[1], content: m.content.slice(0, legacy.index).trim() };
-    const who = m.role === 'user' ? 'You' : (m.mode === 'agent' ? 'Hermes' : S.name);
+    const who = m.role === 'user' ? 'You' : m.participant ? m.participant : (m.mode === 'agent' ? 'Hermes' : S.name);
     const tag = [m.mode === 'search' ? 'search' : '', m.model && m.role === 'assistant' && m.mode !== 'agent' ? m.model : '', m.label || ''].filter(Boolean).join(' · ');
     const card = el(`<div class="card msg ${m.role}"><div class="who">${esc(who)}${tag ? ' · ' + esc(tag) : ''}</div><div class="body"></div></div>`);
     const body = card.querySelector('.body');
@@ -49,7 +50,9 @@
       (m.figure ? `<img class="figure" src="${m.figure}${O.keyQ()}" alt="Figure">` : '') +
       (m.picture ? `<img class="figure picture" src="/api/images/${m.picture}.png${O.keyQ()}" alt="${esc(m.prompt || 'Picture')}">` : '') +
       (m.figureError ? `<p class="progress-note">The figure code failed: ${esc(m.figureError)}</p>` : '') +
-      (m.runOutputs ? `<div class="section-label">Step outputs</div>${m.runOutputs}` : '');
+      (m.runOutputs ? `<div class="section-label">Step outputs</div>${m.runOutputs}` : '') +
+      (m.notices?.length ? m.notices.map((t) => `<p class="progress-note">${esc(t)}</p>`).join('') : '') +
+      (m.closed ? `<p class="locked-note">This conversation was closed by ${esc(m.participant || 'the participant')}. It can't be reopened; start a new chat to talk again.</p>` : '');
     if (m.error) {
       if (!m.content && !m.search) body.querySelector('.md')?.remove();
       body.append(O.oopsBox(m.error, { retry: i === C.messages.length - 1 && m.retry ? () => retry(m) : null }));
@@ -199,6 +202,8 @@
     C.attachments = []; drawAttachments();
     const userMsg = { role: 'user', content: text, mode: C.mode, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) };
     C.messages.push(userMsg); feed.append(msgCard(userMsg, C.messages.length - 1));
+    const who = participantOf(C.model);
+    if (who && C.mode === 'chat') return sayTo(who, text);
     const drawWhat = C.mode === 'chat' && S.state?.image_model ? (/^\/draw\s+([\s\S]+)/i.exec(text) || [])[1]?.trim() : '';
     const reply = { role: 'assistant', content: '', thinking: '', mode: C.mode, model: C.mode === 'agent' ? 'hermes' : drawWhat ? O.pictureModel() : C.model, tools: [] };
     const card = msgCard(reply, -1); feed.append(card); feed.scrollTop = feed.scrollHeight;
@@ -245,6 +250,27 @@
       if (O.explain(e.message).kind !== 'locked') O.Settings.checkSoon();
     } finally {
       if (!reply.tools.length) delete reply.tools;
+      C.messages.push(reply);
+      card.replaceWith(msgCard(reply, C.messages.length - 1)); feed.scrollTop = feed.scrollHeight; setBusy(false);
+      saveSession().catch(() => {});
+    }
+  }
+
+  // ---- external participants (config participants): one message per turn, never OMEGA's history ----
+  const participantOf = (model) => (model || '').startsWith('participant:') ? model.slice(12) : '';
+  const closedHere = () => C.messages.some((m) => m.closed);
+  C.closedHere = closedHere;
+  async function sayTo(name, text) {
+    const reply = { role: 'assistant', content: '', participant: name, model: 'participant:' + name };
+    const card = msgCard(reply, -1); feed.append(card); feed.scrollTop = feed.scrollHeight;
+    card.querySelector('.body').prepend(el(`<p class="progress-note">${esc(name)} is answering…</p>`));
+    setBusy(true);
+    try {
+      if (!C.participantConv) C.participantConv = (await O.post(`/api/participants/${encodeURIComponent(name)}/conversations`)).id;
+      const r = await O.post(`/api/participants/${encodeURIComponent(name)}/say`, { conversation: C.participantConv, text });
+      Object.assign(reply, { content: r.reply, notices: r.notices || [], closed: !!r.closed });
+    } catch (e) { reply.error = e.message; }
+    finally {
       C.messages.push(reply);
       card.replaceWith(msgCard(reply, C.messages.length - 1)); feed.scrollTop = feed.scrollHeight; setBusy(false);
       saveSession().catch(() => {});
@@ -354,9 +380,9 @@
 
   function setBusy(b) {
     S.busy = b;
-    const locked = !!S.locked;
-    sendBtn.disabled = b || locked; planBtn.disabled = b || locked; input.disabled = locked;
-    input.placeholder = locked ? 'Locked while the plan runs…' : C.mode === 'search' ? 'Ask a question to answer from sources…'
+    const locked = !!S.locked, closed = participantOf(C.model) && closedHere();
+    sendBtn.disabled = b || locked || closed; planBtn.disabled = b || locked || !!participantOf(C.model); input.disabled = locked || closed;
+    input.placeholder = closed ? 'This conversation was closed. Start a new chat to talk again.' : locked ? 'Locked while the plan runs…' : C.mode === 'search' ? 'Ask a question to answer from sources…'
       : C.mode === 'agent' ? 'Give Hermes a job: it can use tools, files and a shell…'
       : S.state?.image_model ? 'Ask, think out loud, describe a job, or /draw a picture…' : 'Ask, think out loud, or describe a job…';
     $('#status-note').innerHTML = locked ? '<span class="locked-note">Locked: a plan is running</span>' : b ? 'Working…' : 'Enter to send · Shift+Enter for a new line';
@@ -403,17 +429,31 @@
     drawAttachments(); setBusy(S.busy);
   }
   ['chat', 'search', 'agent'].forEach((k) => { $(`#mode-${k}`).onclick = () => setMode(k); });
-  $('#model-pick').onchange = (e) => { C.model = e.target.value; drawAttachments(); };
+  $('#model-pick').onchange = (e) => {
+    const was = participantOf(C.model), now = participantOf(e.target.value);
+    if (C.messages.length && was !== now) newChat();  // a participant conversation never mixes with a model chat
+    C.model = e.target.value; drawAttachments(); setBusy(S.busy);
+  };
   $('#think-pick').onchange = (e) => O.api('/api/prefs', { method: 'PUT', body: JSON.stringify({ chat_thinking: e.target.value }) }).catch(() => {});
 
   C.setup = (st) => {
     const pick = $('#model-pick');
     pick.replaceChildren(...Object.entries(st.models).map(([name, desc]) =>
       el(`<option value="${esc(name)}" title="${esc(desc)}">${esc(name)}${(st.vision || []).includes(name) ? ' · sees pictures' : ''}</option>`)));
-    C.model = C.model && st.models[C.model] ? C.model : st.chat_model;
+    const parts = Object.entries(st.participants || {});
+    if (parts.length) {
+      const g = el('<optgroup label="Participants"></optgroup>');
+      parts.forEach(([name, desc]) => g.append(el(`<option value="participant:${esc(name)}" title="${esc(desc)}">${esc(name)}</option>`)));
+      pick.append(g);
+    }
+    const known = (m) => m && (st.models[m] || (participantOf(m) && (st.participants || {})[participantOf(m)]));
+    C.model = known(C.model) ? C.model : st.chat_model;
     pick.value = C.model;
     $('#think-pick').value = S.prefs.chat_thinking || 'on';
     $('#mode-agent').hidden = !st.hermes;
+    const train = document.querySelector('.nav-item[data-view="train"]');
+    if (train) train.hidden = st.training === false;  // training: false in config.yaml
+    setBusy(S.busy);
   };
 
   async function migrateLocal() {
