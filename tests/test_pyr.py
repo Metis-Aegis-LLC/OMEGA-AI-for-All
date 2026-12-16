@@ -99,3 +99,21 @@ def test_failed_source_note_names_the_error(tmp_path):
     r = Retriever(config.Search(), tmp_path)
     assert asyncio.run(r._try("Europe PMC", boom())) == []
     assert r.notes == ["Europe PMC failed: ReadTimeout"]
+
+
+def test_searxng_drops_hostless_links_even_from_cache(tmp_path):
+    """Results cached before host-less links were filtered (http:///go/...) never come back as sources."""
+    import asyncio
+    import json as _json
+    from omega import config
+    from omega.pyr.retrieval import Retriever, found
+
+    cfg = config.Search()
+    cfg.searxng_url = "http://127.0.0.1:1"
+    r = Retriever(cfg, tmp_path)
+    q = "how long is the nile"
+    good = found("web", "example.org", "Nile", "Web page", "https://example.org/nile", "x" * 80)
+    bad = found("web", "", "Nile", "Web page", "http:///go/v1/abc", "x" * 80)
+    r._key("searx", q).write_text(_json.dumps({"retrieved_at": time.time(), "items": [bad, good]}), encoding="utf-8")
+    items = asyncio.run(r._searxng(None, q))
+    assert [i["url"] for i in items] == ["https://example.org/nile"]
