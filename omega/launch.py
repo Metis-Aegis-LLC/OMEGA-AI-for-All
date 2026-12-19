@@ -136,11 +136,13 @@ def main(argv: list[str] | None = None) -> int:
             webbrowser.open(url)
         return 0
 
-    sc = swap_config(cfg)
-    if sc and not answers(f"http://{SWAP_LISTEN}/health"):
+    sc = swap_config(cfg) if cfg.local_models else None  # local_models: false -> this node never loads a model
+    if not cfg.local_models:
+        print("Local models are off: no swapper is started; models run on their own servers.")
+    elif sc and not answers(f"http://{SWAP_LISTEN}/health"):
         kids.start("omega-swap", child_cmd("swap", "--config", str(sc), "--listen", SWAP_LISTEN,
                                            "--state", str(cfg.data / "swap-state")))
-    elif not sc and not cfg.first_run:
+    elif not cfg.first_run:
         print("No llama-swap.yaml: using the model server set in config.yaml as it is.")
 
     if not cfg.first_run and cfg.hermes.enabled and shutil.which("hermes"):

@@ -158,7 +158,10 @@ def make_app() -> FastAPI:
 
         async def gen():
             if path.startswith("/hermes"):
-                yield "data: " + json.dumps({"object": "hermes.tool.progress", "tool": "write_file", "preview": "notes.md"}) + "\n\n"
+                # The real Hermes API server sends each tool call as two named SSE events.
+                for ev in ({"tool": "write_file", "label": "notes.md", "toolCallId": "t1", "status": "running"},
+                           {"tool": "write_file", "toolCallId": "t1", "status": "completed"}):
+                    yield "event: hermes.tool.progress\ndata: " + json.dumps(ev) + "\n\n"
             if path.startswith("/hermes") and "risky" in last:
                 ask = {"event": "approval.request", "run_id": run_id, "request_id": f"req-{run_id}", "execution_generation": 1,
                        "command": "rm -rf build/", "description": "recursive delete", "choices": ["once", "session", "always", "deny"]}

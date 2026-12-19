@@ -189,12 +189,14 @@ class Retriever:
             out = []
             for r in data.get("results", [])[: MAX_WEB + 2]:
                 text = (r.get("content") or "").strip()
-                if len(text) < 60 or not r.get("url"):
-                    continue
+                if len(text) < 60 or not re.match(r"^https?://[^/\s]+", r.get("url") or ""):
+                    continue  # some engines return host-less redirect links ("http:///go/..."), which can't be cited
                 site = re.sub(r"^www\.", "", re.sub(r"^https?://([^/]+).*", r"\1", r["url"]))
                 out.append(found("web", site, r.get("title", site), "Web page", r["url"], text))
             return out
-        return await self._cached(self._key("searx", question), fetch)
+        items = await self._cached(self._key("searx", question), fetch)
+        # also for results cached before host-less links were left out
+        return [it for it in items if re.match(r"^https?://[^/\s]+", it.get("url") or "")]
 
     async def _library(self, http, question: str) -> list[dict]:
         # Contract: GET {url}/search?q=...&k=8 -> {"results": [{"title","url","text","detail"}]}
