@@ -44,7 +44,8 @@ def thinking_params(cfg, model: str, level: str) -> dict:
     return {"off": {"reasoning_effort": "off"}, "low": {"reasoning_effort": "low"}}.get(level, {})
 
 
-def setup(app, cfg, conductor, data):
+def setup(app, cfg, conductor, data, all_models=None):
+    available_models = all_models or (lambda: cfg.models)
     sessions, lessons = Store(data, "sessions"), Store(data, "lessons")
     sheets, notes, tasks, compares = Store(data, "sheets"), Store(data, "notes"), Store(data, "tasks"), Store(data, "compare")
     images, drawing = Store(data, "images"), asyncio.Lock()
@@ -176,7 +177,11 @@ def setup(app, cfg, conductor, data):
             raise HTTPException(422, "Say what you'd like to learn.")
         p = prefs()
         lang = body.get("language") if L.language_pair(body.get("language")) else None
-        lesson = {"topic": topic[:300], "prior": (body.get("prior") or "")[:1000], "grade": int(body.get("grade", p["grade"])),
+        try:
+            grade = int(body.get("grade", p["grade"]))
+        except (TypeError, ValueError):
+            raise HTTPException(422, "grade isn't valid")
+        lesson = {"topic": topic[:300], "prior": (body.get("prior") or "")[:1000], "grade": grade,
                   "language": lang, "status": "writing", "attempts": [], "notes_text": ""}
         lesson = lessons.put(lesson)
         if lang:
@@ -229,7 +234,10 @@ def setup(app, cfg, conductor, data):
             if any(not c.get("user") for c in cited):
                 raise HTTPException(422, "Check every cited claim first: open its passage and say whether it matches.")
             now = time.time()
-            minutes = max(0, int(body.get("cooldown_minutes", prefs()["cooldown_minutes"])))
+            try:
+                minutes = max(0, int(body.get("cooldown_minutes", prefs()["cooldown_minutes"])))
+            except (TypeError, ValueError):
+                raise HTTPException(422, "cooldown_minutes isn't valid")
             l.update(check_done_at=now, quiz_at=now + minutes * 60)
         return lesson_view(lessons.put(l))
 
@@ -258,8 +266,11 @@ def setup(app, cfg, conductor, data):
             raise HTTPException(409, "There's no open quiz on this lesson.")
         att = l["attempts"][-1]
         answers = body.get("answers") or []
+        if not isinstance(answers, list):
+            raise HTTPException(422, "answers must be a list")
         for i, it in enumerate(att["items"]):
-            it["answer"] = (answers[i] if i < len(answers) else "")[:2000]
+            raw = answers[i] if i < len(answers) else ""
+            it["answer"] = ("" if raw is None else str(raw))[:2000]
         grades = await teacher().grade(l, att["items"])
         for it, g in zip(att["items"], grades):
             it.update(correct=g["correct"], feedback=g["feedback"])
@@ -390,7 +401,7 @@ def setup(app, cfg, conductor, data):
                     raise HTTPException(422, f"{k} isn't valid")
         if not doc.get("name"):
             raise HTTPException(422, "A sheet needs a name.")
-        if doc.get("model") not in list(cfg.models) + ["hermes"]:
+        if doc.get("model") not in list(available_models()) + ["hermes"]:
             doc["model"] = cfg.llm.chat_model
         return sheets.put(doc)
 
@@ -422,6 +433,8 @@ def setup(app, cfg, conductor, data):
         history = (s.get("history") or [])[-2 * max(1, int(s.get("memory", 20))):]
         msgs = [{"role": "system", "content": s.get("system") or VOICE_PROMPT}] + history + [{"role": "user", "content": said}]
         model = s.get("model") or cfg.llm.chat_model
+        if model == "hermes" and not cfg.hermes.enabled:
+            raise HTTPException(409, "Hermes Agent is turned off in config.yaml")
         client = conductor.hermes if model == "hermes" else conductor.llm
         name = cfg.hermes.model if model == "hermes" else model
         params = {} if model == "hermes" else thinking_params(cfg, model, s.get("thinking", "off"))
@@ -460,7 +473,8 @@ def setup(app, cfg, conductor, data):
     async def compare(body: dict):
         locked()
         prompt = (body.get("prompt") or "").strip()
-        models = [m for m in (body.get("models") or list(cfg.models)[:2]) if m in cfg.models][:3]
+        avail = available_models()
+        models = [m for m in (body.get("models") or list(avail)[:2]) if m in avail][:3]
         if not prompt or len(models) < 2:
             raise HTTPException(422, "Write a prompt and pick at least two models.")
         level = body.get("thinking", "off")
@@ -488,7 +502,10 @@ def setup(app, cfg, conductor, data):
     @r.post("/compare/{cid}/pick")
     async def compare_pick(cid: str, body: dict):
         doc = get(compares, cid)
-        doc["pick"] = body.get("slot")
+        slot = body.get("slot")
+        if isinstance(slot, bool) or not isinstance(slot, int) or not (0 <= slot < len(doc.get("answers") or [])):
+            raise HTTPException(422, "Pick one of the answers.")
+        doc["pick"] = slot
         compares.put(doc)
         return {"models": [a["model"] for a in doc["answers"]], "pick": doc["pick"]}
 
@@ -497,9 +514,11 @@ def setup(app, cfg, conductor, data):
         wins: dict[str, int] = {}
         rounds = 0
         for d in compares.all():
-            if d.get("pick") is not None and d["pick"] < len(d["answers"]):
+            pick = d.get("pick")
+            answers = d.get("answers") or []
+            if isinstance(pick, int) and not isinstance(pick, bool) and 0 <= pick < len(answers):
                 rounds += 1
-                m = d["answers"][d["pick"]]["model"]
+                m = answers[pick]["model"]
                 wins[m] = wins.get(m, 0) + 1
         return {"rounds": rounds, "wins": wins}
 

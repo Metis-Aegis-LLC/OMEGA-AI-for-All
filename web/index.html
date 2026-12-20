@@ -43,12 +43,14 @@
       <button class="icon-btn menu-btn" id="menu-btn" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <h2 class="view-title" id="view-title">Chat</h2>
       <div class="spacer"></div>
+      <div class="seg mode-seg" id="mode-seg" role="tablist" aria-label="Mode">
+        <button id="mode-chat" class="on" role="tab" title="Talk it through with a model">Chat</button>
+        <button id="mode-search" role="tab" title="Answers built only from cited sources">Search</button>
+        <button id="mode-agent" role="tab" title="Hermes Agent: tools, files and a shell">Agent</button>
+        <button id="mode-learn" role="tab" title="Guided lessons and quizzes">Learn</button>
+        <button id="mode-train" role="tab" title="Fine-tune and train models">Training</button>
+      </div>
       <div class="top-controls" id="top-chat">
-        <div class="seg" role="tablist" aria-label="Mode">
-          <button id="mode-chat" class="on" role="tab" title="Talk it through with a model">Chat</button>
-          <button id="mode-search" role="tab" title="Answers built only from cited sources">Search</button>
-          <button id="mode-agent" role="tab" title="Hermes Agent: tools, files and a shell">Agent</button>
-        </div>
         <select id="model-pick" class="pick" aria-label="Model" title="Which model answers"></select>
         <select id="think-pick" class="pick" aria-label="Thinking" title="How hard the model thinks before it answers">
           <option value="on">Think: full</option><option value="low">Think: light</option><option value="off">Think: off</option>

@@ -178,10 +178,12 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme(localStorage.getItem('omega.theme')));
 
   // ---- views and the sidebar list ----------------------------------------------------------------
+  O.shortModel = (m) => (m && m.includes('/') ? m.split('/').pop().replace(/\.gguf$/i, '') : m || '');
   O.views = {};
   O.view = null;
   O.register = (name, v) => { O.views[name] = v; };
   O.show = async (name, arg) => {
+    if (name === 'train' && S.state?.training === false) name = 'chat';
     const v = O.views[name];
     if (!v) return;
     O.view = name;
@@ -189,6 +191,7 @@
     O.$$('.view').forEach((s) => { s.hidden = s.id !== `view-${name}`; });
     O.$$('.nav-item[data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
     O.$$('.top-controls').forEach((t) => { t.hidden = t.id !== `top-${name}`; });
+    O.syncModeSeg?.();
     $('#view-title').textContent = v.title || name;
     $('#side-title').textContent = v.listTitle || '';
     $('#side-new').hidden = !v.onNew;

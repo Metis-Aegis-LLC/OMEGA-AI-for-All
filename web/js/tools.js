@@ -89,7 +89,7 @@
     elements ||= await (await fetch('/static/data/elements.json')).json();
     return `<div class="card ptable-card"><div class="section-label">Periodic table</div>
       <input id="p-find" placeholder="Find an element: name, symbol or number">
-      <div class="ptable">${elements.elements.map((x) => `<button class="el c-${x.c}" style="grid-row:${x.row};grid-column:${x.col}" data-n="${x.n}" title="${esc(x.name)}"><small>${x.n}</small><strong>${esc(x.s)}</strong></button>`).join('')}</div>
+      <div class="ptable-wrap"><div class="ptable">${elements.elements.map((x) => `<button class="el c-${x.c}" style="grid-row:${x.row};grid-column:${x.col}" data-n="${x.n}" title="${esc(x.name)}"><small>${x.n}</small><strong>${esc(x.s)}</strong></button>`).join('')}</div></div>
       <div id="p-detail" class="hint">Tap an element.</div>
       <p class="hint small-print">${esc(elements.source)}</p></div>`;
   }

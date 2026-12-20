@@ -82,3 +82,46 @@ def test_chat_error_names_the_part_that_is_down(cfg):
         r = client.post("/api/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     ev = [json.loads(l[5:]) for l in r.text.splitlines() if l.startswith("data:")]
     assert ev[-1] == {"type": "error", "text": "the model swapper is not answering (connection refused)"}
+
+
+def test_slash_model_name_test_body_and_path(cfg):
+    import fake_llm
+    from urllib.parse import quote
+    from fastapi.testclient import TestClient
+    from omega.server import create_app
+    slash_name = "/models/org/demo-model.gguf"
+    cfg.models[slash_name] = "A model whose id is a file path."
+    with TestClient(create_app(cfg)) as client:
+        r = client.post("/api/system/models/test", json={"name": slash_name})
+        assert r.status_code == 200 and r.json()["ok"]
+        assert fake_llm.CALLS[-1]["model"] == slash_name
+        r2 = client.post(f"/api/system/models/{quote(slash_name, safe='')}/test")
+        assert r2.status_code == 200 and r2.json()["ok"]
+
+
+def test_input_validation_guards(cfg):
+    from fastapi.testclient import TestClient
+    from omega.server import create_app
+    cfg.hermes.enabled = False
+    with TestClient(create_app(cfg)) as client:
+        # Empty search messages returns 422 instead of IndexError
+        assert client.post("/api/chat", json={"mode": "search", "messages": []}).status_code == 422
+        # Invalid run_id returns 404 instead of 500 ValueError
+        assert client.get("/api/runs/bad!id/files/out/a.txt").status_code == 404
+        assert client.get("/api/runs/bad!id/events").status_code == 404
+        # Invalid grade returns 422
+        assert client.post("/api/learn/lessons", json={"topic": "Gravity", "grade": "not-a-number"}).status_code == 422
+        # Talk with hermes disabled returns 409
+        sheet = client.post("/api/sheets", json={"name": "Voice", "model": "hermes"}).json()
+        assert client.post(f"/api/talk/{sheet['id']}", json={"text": "hello"}).status_code == 409
+        # compare_pick rejects invalid slot and never breaks tally
+        r = client.post("/api/compare", json={"prompt": "2+2?", "models": ["chat", "coder"]})
+        assert r.status_code == 200
+        import json
+        events = [json.loads(l[5:]) for l in r.text.splitlines() if l.startswith("data:")]
+        cid = events[0]["id"]
+        assert client.post(f"/api/compare/{cid}/pick", json={"slot": "bad"}).status_code == 422
+        assert client.post(f"/api/compare/{cid}/pick", json={"slot": True}).status_code == 422
+        assert client.post(f"/api/compare/{cid}/pick", json={"slot": 99}).status_code == 422
+        assert client.post(f"/api/compare/{cid}/pick", json={"slot": 0}).status_code == 200
+        assert client.get("/api/compare").json()["rounds"] == 1

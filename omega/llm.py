@@ -32,7 +32,7 @@ class LLM:
     async def stream(self, model: str, messages: list[dict], headers: dict | None = None,
                      **params) -> AsyncIterator[Chunk]:
         body = {"model": model, "messages": messages, "stream": True, **params}
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
             async with client.stream("POST", f"{self.base_url}/chat/completions",
                                      headers=self._headers(headers), json=body) as resp:
                 if resp.status_code >= 400:
@@ -102,7 +102,7 @@ class LLM:
         return base64.b64decode(data[0]["b64_json"])
 
     async def models(self) -> list[str]:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0), trust_env=False) as client:
             r = await client.get(f"{self.base_url}/models", headers=self._headers())
             r.raise_for_status()
             return [m.get("id", "") for m in r.json().get("data", [])]

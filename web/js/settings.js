@@ -43,7 +43,7 @@
     b.disabled = true; b.textContent = 'Testing…'; r.classList.add('loading');
     result(r, true, m.loaded ? 'Asking it for a one-word reply…' : 'Loading it and asking for a one-word reply. This can take a minute…');
     try {
-      const t = await O.api(`/api/system/models/${encodeURIComponent(m.name)}/test`, { method: 'POST' });
+      const t = await O.post('/api/system/models/test', { name: m.name });
       if (t.ok) result(r, true, `✓ Answered in ${t.seconds} s: “${t.reply}”`);
       else result(r, false, `✗ ${O.explain(t.error).title}. ${t.error}`);
     } catch (e) { result(r, false, `✗ ${O.explain(e.message).title}`); }
@@ -51,9 +51,9 @@
     check({ keepResults: true });
   }
   async function clearCrash(m, b, r) {
-    if (!confirm(`Allow “${m.name}” to load again?\n\nIt was switched off after a crash or out-of-memory stop. It won't load now, only the next time it's used. If it keeps crashing, look at the node first.`)) return;
+    if (!confirm(`Allow “${O.shortModel(m.name)}” to load again?\n\nIt was switched off after a crash or out-of-memory stop. It won't load now, only the next time it's used. If it keeps crashing, look at the node first.`)) return;
     b.disabled = true;
-    try { await O.api(`/api/system/models/${encodeURIComponent(m.name)}/clear`, { method: 'POST' }); O.toast(`${m.name} may load again`); check(); }
+    try { await O.post('/api/system/models/clear', { name: m.name }); O.toast(`${O.shortModel(m.name)} may load again`); check(); }
     catch (e) { b.disabled = false; result(r, false, O.explain(e.message).title); }
   }
   async function unload(b, r) {
@@ -84,15 +84,16 @@
       if (ping.key_required && !keyStatus.textContent) { keyStatus.className = 'key-status ok'; keyStatus.textContent = '✓ Key accepted.'; }
       if (!ping.key_required) $('#key-hint').textContent = "This OMEGA doesn't ask for a key. You can leave this empty.";
       const st = await O.api('/api/system');
-      const sw = st.swapper;
+      const sw = st.swapper, localModels = st.omega.local_models !== false;
+      const swLabel = localModels ? 'Model swapper' : 'Model server';
       push('omega', { state: 'ok', name: 'OMEGA server', detail: st.omega.active_run ? 'Running · a plan is in progress' : 'Running' });
-      if (!sw.ok) push('swapper', { state: 'bad', name: 'Model swapper', detail: sw.error || 'Not answering',
-        fix: `OMEGA can't reach the model swapper (${sw.url}). Start it on the node, then press Check now. Chat, lessons, search and plans all need it.` });
+      if (!sw.ok) push('swapper', { state: 'bad', name: swLabel, detail: sw.error || 'Not answering',
+        fix: `OMEGA can't reach the ${swLabel.toLowerCase()} (${sw.url}). Start it on the node, then press Check now. Chat, lessons, search and plans all need it.` });
       else {
-        const loaded = sw.current ? `“${sw.current}” loaded` : 'nothing loaded';
-        push('swapper', { state: 'ok', name: 'Model swapper', sub: sw.kind === 'omega-swap' ? 'omega-swap' : '',
-          detail: sw.kind === 'omega-swap' ? `Running · ${loaded}${sw.busy ? ' · answering now' : ''}` : `Running · ${sw.models.length} models (no live details from this swapper)`,
-          actions: sw.kind === 'omega-swap' && sw.current && !sw.busy && !S.locked ? [['Free the memory', unload]] : [] });
+        const loaded = sw.current ? `“${O.shortModel(sw.current)}” loaded` : 'nothing loaded';
+        push('swapper', { state: 'ok', name: swLabel, sub: sw.kind === 'omega-swap' ? 'omega-swap' : '',
+          detail: sw.kind === 'omega-swap' ? `Running · ${loaded}${sw.busy ? ' · answering now' : ''}` : `Running · ${sw.models.length} model${sw.models.length === 1 ? '' : 's'}`,
+          actions: localModels && sw.kind === 'omega-swap' && sw.current && !sw.busy && !S.locked ? [['Free the memory', unload]] : [] });
         if (sw.mem_available_mib != null) {
           const low = sw.mem_available_mib < 4096;
           push('memory', { state: low ? 'warn' : 'ok', name: 'Free memory', detail: `${GiB(sw.mem_available_mib)} available on the node`,
@@ -101,25 +102,26 @@
       }
       const vision = S.state?.vision || [];
       st.models.forEach((m) => {
+        const label = O.shortModel(m.name);
         const sub = [m.chat ? 'chat model' : '', vision.includes(m.name) ? 'sees pictures' : ''].filter(Boolean).join(' · '), desc = m.description;
         const test = ['Test', (b, r) => testModel(m, b, r)];
-        if (!sw.ok) push(`m:${m.name}`, { state: 'idle', name: m.name, sub, desc, detail: 'Unknown until the swapper answers' });
-        else if (m.crashed) push(`m:${m.name}`, { state: 'bad', name: m.name, sub, desc, detail: 'Switched off after a crash',
+        if (!sw.ok) push(`m:${m.name}`, { state: 'idle', name: label, sub, desc, detail: `Unknown until the ${swLabel.toLowerCase()} answers` });
+        else if (m.crashed) push(`m:${m.name}`, { state: 'bad', name: label, sub, desc, detail: 'Switched off after a crash',
           fix: 'For safety it stays off until a person allows it again. If it was stopped on purpose, or you have fixed the cause, allow it.',
-          actions: [['Allow loading again', (b, r) => clearCrash(m, b, r), 'accent']] });
-        else if (!m.listed) push(`m:${m.name}`, { state: 'bad', name: m.name, sub, desc, detail: "The swapper doesn't have this model",
-          fix: 'Add it to llama-swap.yaml on the node, or remove it from models in config.yaml.' });
-        else if (m.loaded) push(`m:${m.name}`, { state: 'ok', name: m.name, sub, desc, detail: 'Loaded and ready', actions: [test] });
-        else push(`m:${m.name}`, { state: 'ok', name: m.name, sub, desc,
-          detail: `Ready · loads when needed${m.load_seconds ? ` (about ${Math.round(m.load_seconds)} s)` : ''}${sw.current ? `, swapping out “${sw.current}”` : ''}`, actions: [test] });
+          actions: localModels ? [['Allow loading again', (b, r) => clearCrash(m, b, r), 'accent']] : [] });
+        else if (!m.listed) push(`m:${m.name}`, { state: 'bad', name: label, sub, desc, detail: `The ${swLabel.toLowerCase()} doesn't have this model`,
+          fix: 'Add it to the model server, or remove it from models in config.yaml.' });
+        else if (m.loaded || !localModels) push(`m:${m.name}`, { state: 'ok', name: label, sub, desc, detail: m.loaded ? 'Loaded and ready' : 'Ready', actions: [test] });
+        else push(`m:${m.name}`, { state: 'ok', name: label, sub, desc,
+          detail: `Ready · loads when needed${m.load_seconds ? ` (about ${Math.round(m.load_seconds)} s)` : ''}${sw.current ? `, swapping out “${O.shortModel(sw.current)}”` : ''}`, actions: [test] });
       });
       (st.images || []).forEach((im) => {
-        const key = `img:${im.name}`, name = `Picture model · ${im.name}`, sub = [im.default ? 'default' : '', im.description].filter(Boolean).join(' · ');
-        if (!sw.ok) push(key, { state: 'idle', name, sub, detail: 'Unknown until the swapper answers' });
+        const key = `img:${im.name}`, name = `Picture model · ${O.shortModel(im.name)}`, sub = [im.default ? 'default' : '', im.description].filter(Boolean).join(' · ');
+        if (!sw.ok) push(key, { state: 'idle', name, sub, detail: `Unknown until the ${swLabel.toLowerCase()} answers` });
         else if (im.crashed) push(key, { state: 'bad', name, sub, detail: 'Switched off after a crash',
           fix: 'For safety it stays off until a person allows it again.',
-          actions: [['Allow loading again', (b, r) => clearCrash(im, b, r), 'accent']] });
-        else if (!im.listed) push(key, { state: 'bad', name, sub, detail: "The swapper doesn't have this model",
+          actions: localModels ? [['Allow loading again', (b, r) => clearCrash(im, b, r), 'accent']] : [] });
+        else if (!im.listed) push(key, { state: 'bad', name, sub, detail: `The ${swLabel.toLowerCase()} doesn't have this model`,
           fix: 'Add it to llama-swap.yaml on the node, or take it out of image_model / image_models in config.yaml.' });
         else push(key, { state: 'ok', name, sub, detail: im.loaded ? 'Loaded · ready to draw'
           : 'Ready · loads when you draw with it, swapping out the chat model' });

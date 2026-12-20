@@ -21,10 +21,12 @@
     try {
       const s = await O.api(`/api/sessions/${id}`);
       C.session = s; C.messages = s.messages || []; C.participantConv = s.participant_conv || null;
-      if (s.model && (S.state?.models[s.model] || (S.state?.participants || {})[participantOf(s.model)])) { C.model = s.model; $('#model-pick').value = s.model; }
+      if (s.model && (S.state?.models[s.model] || (S.state?.participants || {})[participantOf(s.model)])) C.model = s.model;
+      else if (S.state?.chat_model) C.model = S.state.chat_model;
+      if (C.model) $('#model-pick').value = C.model;
       localStorage.setItem('omega.session', id);
     } catch { C.session = null; C.messages = []; }
-    renderAll(); O.refreshList();
+    syncPickers(); drawAttachments(); setBusy(S.busy); renderAll(); O.refreshList();
   }
   function newChat() { C.session = null; C.messages = []; C.participantConv = null; localStorage.removeItem('omega.session'); renderAll(); O.refreshList(); input.focus(); }
   C.newChat = newChat;
@@ -36,7 +38,8 @@
     const legacy = !m.error && m.role === 'assistant' && /\*Something went wrong: ([^*]+)\*$/.exec(m.content || '');
     if (legacy) m = { ...m, error: legacy[1], content: m.content.slice(0, legacy.index).trim() };
     const who = m.role === 'user' ? 'You' : m.participant ? m.participant : (m.mode === 'agent' ? 'Hermes' : S.name);
-    const tag = [m.mode === 'search' ? 'search' : '', m.model && m.role === 'assistant' && m.mode !== 'agent' ? m.model : '', m.label || ''].filter(Boolean).join(' · ');
+    const modelTag = m.model && m.role === 'assistant' && m.mode !== 'agent' && !m.participant ? O.shortModel(m.model) : '';
+    const tag = [m.mode === 'search' ? 'search' : '', modelTag, m.label || ''].filter(Boolean).join(' · ');
     const card = el(`<div class="card msg ${m.role}"><div class="who">${esc(who)}${tag ? ' · ' + esc(tag) : ''}</div><div class="body"></div></div>`);
     const body = card.querySelector('.body');
     if (m.search) body.append(searchView(m.search));
@@ -195,14 +198,18 @@
   async function send() {
     const text = input.value.trim();
     if ((!text && !C.attachments.length) || S.busy || S.locked) return;
+    const who = participantOf(C.model);
+    if (who && C.mode === 'chat') {
+      if (!text) { O.toast('Write a message to send.'); return; }
+      if (C.attachments.length) O.toast('Attachments are not sent to participants; sending text only.');
+    }
     input.value = ''; autosize();
     if (!C.messages.length) feed.innerHTML = '';
     const images = C.attachments.filter((a) => a.kind === 'image').map((a) => a.url);
     const files = C.attachments.filter((a) => a.kind === 'file').map((a) => ({ name: a.name, text: a.text }));
     C.attachments = []; drawAttachments();
-    const userMsg = { role: 'user', content: text, mode: C.mode, ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) };
+    const userMsg = { role: 'user', content: text, mode: C.mode, ...(!(who && C.mode === 'chat') && images.length ? { images } : {}), ...(!(who && C.mode === 'chat') && files.length ? { files } : {}) };
     C.messages.push(userMsg); feed.append(msgCard(userMsg, C.messages.length - 1));
-    const who = participantOf(C.model);
     if (who && C.mode === 'chat') return sayTo(who, text);
     const drawWhat = C.mode === 'chat' && S.state?.image_model ? (/^\/draw\s+([\s\S]+)/i.exec(text) || [])[1]?.trim() : '';
     const reply = { role: 'assistant', content: '', thinking: '', mode: C.mode, model: C.mode === 'agent' ? 'hermes' : drawWhat ? O.pictureModel() : C.model, tools: [] };
@@ -269,7 +276,7 @@
       if (!C.participantConv) C.participantConv = (await O.post(`/api/participants/${encodeURIComponent(name)}/conversations`)).id;
       const r = await O.post(`/api/participants/${encodeURIComponent(name)}/say`, { conversation: C.participantConv, text });
       Object.assign(reply, { content: r.reply, notices: r.notices || [], closed: !!r.closed });
-    } catch (e) { reply.error = e.message; }
+    } catch (e) { reply.error = e.message; reply.retry = text; }
     finally {
       C.messages.push(reply);
       card.replaceWith(msgCard(reply, C.messages.length - 1)); feed.scrollTop = feed.scrollHeight; setBusy(false);
@@ -419,27 +426,50 @@
   // ---- input and pickers -----------------------------------------------------------------------------
   function autosize() { input.style.height = 'auto'; input.style.height = Math.min(200, input.scrollHeight) + 'px'; }
   input.addEventListener('input', autosize);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
   sendBtn.onclick = send; planBtn.onclick = makePlan;
+  function syncPickers() {
+    const isPart = !!participantOf(C.model);
+    $('#model-pick').disabled = C.mode === 'agent';
+    $('#think-pick').disabled = C.mode !== 'chat' || isPart;
+    $('#attach-btn').disabled = C.mode === 'chat' && isPart;
+  }
+  O.syncModeSeg = () => {
+    const v = O.view || 'chat';
+    ['chat', 'search', 'agent'].forEach((k) => $(`#mode-${k}`)?.classList.toggle('on', v === 'chat' && C.mode === k));
+    $('#mode-learn')?.classList.toggle('on', v === 'learn');
+    $('#mode-train')?.classList.toggle('on', v === 'train');
+  };
   function setMode(m) {
+    if (m !== 'chat' && participantOf(C.model)) {
+      if (C.messages.length) newChat();
+      if (S.state?.chat_model) { C.model = S.state.chat_model; $('#model-pick').value = C.model; }
+    }
     C.mode = m;
-    ['chat', 'search', 'agent'].forEach((k) => $(`#mode-${k}`).classList.toggle('on', m === k));
-    $('#model-pick').disabled = m === 'agent'; $('#think-pick').disabled = m !== 'chat';
+    O.syncModeSeg();
+    syncPickers();
     if (!S.locked && O.view === 'chat') O.Living.set(m === 'search' ? 'search' : 'chat');
     drawAttachments(); setBusy(S.busy);
   }
-  ['chat', 'search', 'agent'].forEach((k) => { $(`#mode-${k}`).onclick = () => setMode(k); });
+  ['chat', 'search', 'agent'].forEach((k) => {
+    $(`#mode-${k}`).onclick = async () => {
+      if (O.view !== 'chat') { O.views[O.view]?.close?.(); await O.show('chat'); }
+      setMode(k);
+    };
+  });
+  $('#mode-learn').onclick = () => { if (O.view !== 'learn') { O.views[O.view]?.close?.(); O.show('learn'); } };
+  $('#mode-train').onclick = () => { if (O.view !== 'train') { O.views[O.view]?.close?.(); O.show('train'); } };
   $('#model-pick').onchange = (e) => {
     const was = participantOf(C.model), now = participantOf(e.target.value);
     if (C.messages.length && was !== now) newChat();  // a participant conversation never mixes with a model chat
-    C.model = e.target.value; drawAttachments(); setBusy(S.busy);
+    C.model = e.target.value; syncPickers(); drawAttachments(); setBusy(S.busy);
   };
   $('#think-pick').onchange = (e) => O.api('/api/prefs', { method: 'PUT', body: JSON.stringify({ chat_thinking: e.target.value }) }).catch(() => {});
 
   C.setup = (st) => {
     const pick = $('#model-pick');
     pick.replaceChildren(...Object.entries(st.models).map(([name, desc]) =>
-      el(`<option value="${esc(name)}" title="${esc(desc)}">${esc(name)}${(st.vision || []).includes(name) ? ' · sees pictures' : ''}</option>`)));
+      el(`<option value="${esc(name)}" title="${esc(desc)}">${esc(O.shortModel(name))}${(st.vision || []).includes(name) ? ' · sees pictures' : ''}</option>`)));
     const parts = Object.entries(st.participants || {});
     if (parts.length) {
       const g = el('<optgroup label="Participants"></optgroup>');
@@ -451,9 +481,10 @@
     pick.value = C.model;
     $('#think-pick').value = S.prefs.chat_thinking || 'on';
     $('#mode-agent').hidden = !st.hermes;
+    $('#mode-train').hidden = st.training === false;
     const train = document.querySelector('.nav-item[data-view="train"]');
     if (train) train.hidden = st.training === false;  // training: false in config.yaml
-    setBusy(S.busy);
+    O.syncModeSeg(); syncPickers(); setBusy(S.busy);
   };
 
   async function migrateLocal() {

@@ -38,7 +38,8 @@
       const [st, prefs] = await Promise.all([O.api('/api/state'), O.api('/api/prefs').catch(() => ({}))]);
       S.state = st; S.prefs = prefs; S.name = st.assistant_name;
       $('#who').textContent = `with ${st.assistant_name}`;
-      $('#about').textContent = `${st.assistant_name} ${st.version ? 'v' + st.version : ''} · chat model “${st.chat_model}” · ${Object.keys(st.models).length} models${(st.vision || []).length ? ` · sees pictures: ${st.vision.join(', ')}` : ''}`;
+      $('#about').textContent = `${st.assistant_name} ${st.version ? 'v' + st.version : ''} · chat model “${O.shortModel(st.chat_model)}” · ${Object.keys(st.models).length} models${(st.vision || []).length ? ` · sees pictures: ${st.vision.map(O.shortModel).join(', ')}` : ''}`;
+      if (st.training === false) delete O.views.train;
       O.Chat.setup(st);
       const hash = location.hash.slice(1), start = O.views[hash] ? hash : localStorage.getItem('omega.view') || 'chat';
       await O.show(O.views[start] ? start : 'chat');

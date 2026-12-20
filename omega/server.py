@@ -81,7 +81,7 @@ def create_app(cfg=None) -> FastAPI:
     @app.get("/api/state")
     async def state():
         return {"assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
-                "models": {**cfg.models, **trained_models()}, "hermes": cfg.hermes.enabled, "active_run": conductor.active,
+                "models": all_models(), "hermes": cfg.hermes.enabled, "active_run": conductor.active,
                 "verify": cfg.search.verify, "access_key": bool(cfg.access_key), "vision": cfg.vision_models, "hermes_vision": cfg.hermes.enabled and cfg.hermes.sees_pictures,
                 "image_model": cfg.image_model, "image_size": cfg.image_size, "image_models": cfg.picture_models(),
                 "version": "0.4", "launched": bool(os.environ.get("OMEGA_LAUNCHED")),
@@ -122,7 +122,7 @@ def create_app(cfg=None) -> FastAPI:
             out.update(ok=False, error=_short(e))
             return out
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0)) as c:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(5.0), trust_env=False) as c:
                 r = await c.get(f"{swap_root()}/running")
             run = r.json() if r.status_code == 200 else {}
         except Exception:
@@ -150,7 +150,8 @@ def create_app(cfg=None) -> FastAPI:
         sources = [n for n, on in (("Wikipedia", s.wikipedia), ("Europe PMC", s.europe_pmc), ("arXiv", s.arxiv),
                                    ("SearXNG", bool(s.searxng_url)), ("Alexandria", bool(s.alexandria_url))) if on]
         return {"omega": {"ok": True, "assistant_name": cfg.assistant_name, "chat_model": cfg.llm.chat_model,
-                          "active_run": conductor.active, "key_required": bool(cfg.access_key)},
+                          "active_run": conductor.active, "key_required": bool(cfg.access_key),
+                          "local_models": cfg.local_models},
                 "swapper": swap, "models": models, "hermes": hermes,
                 "images": [{"name": n, "description": d, "default": n == cfg.image_model,
                             "listed": n in swap.get("models", []), "loaded": swap.get("current") == n,
@@ -168,11 +169,10 @@ def create_app(cfg=None) -> FastAPI:
             return {"enabled": True, "ok": False, "error": _short(e)}
 
     def known_model(name: str):
-        if name not in cfg.models:
+        if name not in all_models():
             raise HTTPException(404, f"{name} is not one of OMEGA's models")
 
-    @app.post("/api/system/models/{name}/test")
-    async def test_model(name: str):
+    async def _run_test_model(name: str):
         """Loads the model (through the swapper's own pre-flight) and asks for a one-word reply."""
         known_model(name)
         if conductor.active:
@@ -185,20 +185,35 @@ def create_app(cfg=None) -> FastAPI:
             return {"ok": False, "seconds": round(time.monotonic() - t0, 1), "error": _short(e, 400)}
         return {"ok": bool(reply), "seconds": round(time.monotonic() - t0, 1), "reply": reply[:120]}
 
-    @app.post("/api/system/models/{name}/clear")
-    async def clear_crash(name: str):
+    async def _run_clear_crash(name: str):
         """A person pressed "Allow loading again": clear omega-swap's crash marker. Nothing is loaded here."""
         if not cfg.local_models:
             raise HTTPException(409, "local models are off on this node: OMEGA doesn't load or unload models here")
         if name not in cfg.picture_models():
             known_model(name)
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0)) as c:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(10.0), trust_env=False) as c:
                 r = await c.post(f"{swap_root()}/crashed/{name}/clear")
             r.raise_for_status()
         except Exception as e:
             raise HTTPException(502, f"the swapper didn't clear it: {_short(e)}")
         return {"ok": True}
+
+    @app.post("/api/system/models/test")
+    async def test_model_body(body: dict):
+        return await _run_test_model(str(body.get("name") or ""))
+
+    @app.post("/api/system/models/clear")
+    async def clear_crash_body(body: dict):
+        return await _run_clear_crash(str(body.get("name") or ""))
+
+    @app.post("/api/system/models/{name:path}/test")
+    async def test_model(name: str):
+        return await _run_test_model(name)
+
+    @app.post("/api/system/models/{name:path}/clear")
+    async def clear_crash(name: str):
+        return await _run_clear_crash(name)
 
     @app.post("/api/system/unload")
     async def unload_model():
@@ -208,7 +223,7 @@ def create_app(cfg=None) -> FastAPI:
         if conductor.active:
             raise HTTPException(409, "a plan is running; unload after it finishes")
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0)) as c:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(30.0), trust_env=False) as c:
                 r = await c.post(f"{swap_root()}/unload")
             r.raise_for_status()
         except Exception as e:
@@ -240,9 +255,12 @@ def create_app(cfg=None) -> FastAPI:
         if conductor.active:
             raise HTTPException(409, f"locked: run {conductor.active} is in progress")
         mode = body.get("mode", "chat")
-        model = body.get("model") if body.get("model") in cfg.models else cfg.llm.chat_model
+        avail = all_models()
+        model = body.get("model") if body.get("model") in avail else cfg.llm.chat_model
         sees = (mode == "chat" and model in cfg.vision_models) or (mode == "agent" and cfg.hermes.sees_pictures)
         messages = [build_message(m, sees) for m in body.get("messages", []) if m.get("role") in ("user", "assistant")][-40:]
+        if mode == "search" and not messages:
+            raise HTTPException(422, "Ask a question to search.")
         params = api_mod.thinking_params(cfg, model, body.get("thinking", "on"))
         system_extra = (body.get("system") or "").strip()[:8000]
 
@@ -313,14 +331,6 @@ def create_app(cfg=None) -> FastAPI:
 
         return StreamingResponse(gen(), media_type="text/event-stream")
 
-    api_mod.setup(app, cfg, conductor, cfg.data)
-    setup_api.setup(app, cfg, conductor)
-    if cfg.training:
-        train_api.setup(app, cfg, swap_root)
-    else:
-        app.state.train_jobs = None  # training is off on this node: no /api/train routes at all
-    participants_api.setup(app, cfg)
-
     def trained_models() -> dict:
         """Models trained in the Training tab and loaded into the swapper, for Chat's model list."""
         if not cfg.local_models:
@@ -334,6 +344,17 @@ def create_app(cfg=None) -> FastAPI:
         except (OSError, yaml.YAMLError):
             return {}
         return {n: "Trained here (Training tab)." for n in (doc.get("models") or {})}
+
+    def all_models() -> dict:
+        return {**cfg.models, **trained_models()}
+
+    api_mod.setup(app, cfg, conductor, cfg.data, all_models=all_models)
+    setup_api.setup(app, cfg, conductor)
+    if cfg.training:
+        train_api.setup(app, cfg, swap_root)
+    else:
+        app.state.train_jobs = None  # training is off on this node: no /api/train routes at all
+    participants_api.setup(app, cfg)
 
     @app.get("/api/figures/{name}")
     async def figure(name: str):
@@ -392,7 +413,10 @@ def create_app(cfg=None) -> FastAPI:
 
     @app.get("/api/runs/{run_id}/files/{path:path}")
     async def run_file(run_id: str, path: str):
-        base = conductor.dir(run_id)
+        try:
+            base = conductor.dir(run_id).resolve()
+        except ValueError:
+            raise HTTPException(404)
         p = (base / path).resolve()
         if base not in p.parents or not p.exists():
             raise HTTPException(404)
@@ -413,7 +437,12 @@ def create_app(cfg=None) -> FastAPI:
     @app.get("/api/runs/{run_id}/events")
     async def events(run_id: str, request: Request):
         """Tails run.log and reports status changes until the run ends."""
-        base = conductor.dir(run_id)
+        try:
+            base = conductor.dir(run_id)
+        except ValueError:
+            raise HTTPException(404)
+        if not base.exists():
+            raise HTTPException(404)
 
         async def gen():
             pos, last, shown = 0, None, set()

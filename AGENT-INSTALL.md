@@ -142,7 +142,7 @@ curl -s -X POST -H 'content-type: application/json' http://127.0.0.1:8765/api/se
 
 # A server that's already running, Agent with full access to two folders:
 curl -s -X POST -H 'content-type: application/json' http://127.0.0.1:8765/api/setup/apply \
-  -d '{"agent":"full","trusted":["/home/sam/Projects","/home/sam/Notes"],
+  -d '{"agent":"full","trusted":["/home/alex/Projects","/home/alex/Notes"],
        "llm":{"source":"server","url":"http://127.0.0.1:8080/v1","chat_model":"chat"},"phone":""}'
 ```
 
