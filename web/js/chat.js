@@ -1,6 +1,10 @@
 /* Chat: saved sessions, pictures and files, model and thinking pickers, Search and Agent modes, plans and runs. */
 (() => {
   const O = window.O, S = O.S, $ = O.$, esc = O.esc, el = O.el, md = O.md;
+  // A participant is run by someone else: an image in its reply would load from their server as soon as the message
+  // shows, telling them this device's address and when it read the reply (also via "//host/..." links, which the
+  // Markdown renderer treats as local). Show every image in a participant's reply as a link instead.
+  const noRemoteImages = (text) => String(text || '').replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, u) => `[${alt || 'image'}](${u})`);
   const feed = $('#feed'), input = $('#input'), sendBtn = $('#send'), planBtn = $('#plan-btn');
   const C = { session: null, messages: [], mode: 'chat', attachments: [], model: null };
   O.Chat = C;
@@ -47,7 +51,7 @@
       (m.tools?.length ? `<details class="thinking tools"><summary>Hermes used ${m.tools.length} tool step${m.tools.length > 1 ? 's' : ''}</summary><div>${m.tools.map(esc).join('\n')}</div></details>` : '') +
       (m.images?.length ? `<div class="thumbs">${m.images.map((u) => `<img src="${u}" alt="Attached picture">`).join('')}</div>` : '') +
       (m.files?.length ? `<div class="file-chips">${m.files.map((f) => `<span class="pill">📄 ${esc(f.name)}</span>`).join('')}</div>` : '') +
-      `<div class="md">${m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : md(m.content)}</div>` +
+      `<div class="md">${m.role === 'user' ? esc(m.content).replace(/\n/g, '<br>') : md(m.participant ? noRemoteImages(m.content) : m.content)}</div>` +
       (m.asks?.length ? `<details class="thinking tools"><summary>Hermes asked ${m.asks.length === 1 ? 'once' : m.asks.length + ' times'} before running a command</summary><div>${m.asks.map((a) => `${esc(a.command)}\n  → ${esc(ASKED[a.answer] || 'no answer (treated as no)')}`).join('\n')}</div></details>` : '') +
       (m.refused?.length ? m.refused.map((t) => `<div class="refused"><strong>Hermes refused:</strong> ${esc(t)}</div>`).join('') : '') +
       (m.figure ? `<img class="figure" src="${m.figure}${O.keyQ()}" alt="Figure">` : '') +

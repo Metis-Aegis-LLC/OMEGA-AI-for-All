@@ -546,13 +546,12 @@ def main():
     cfg = config_mod.load()
     logging.getLogger("uvicorn.access").addFilter(RedactKey())
     tls = {}
-    if cfg.tls_cert and cfg.tls_key:
-        cert, key = os.path.expanduser(cfg.tls_cert), os.path.expanduser(cfg.tls_key)
-        if os.path.isfile(cert) and os.path.isfile(key):
-            tls = {"ssl_certfile": cert, "ssl_keyfile": key}
-        else:
-            print("NOTE: tls_cert/tls_key are set but the files are missing, so OMEGA serves plain http. "
-                  "The microphone works only over https (see README).", flush=True)
+    files = config_mod.tls_files(cfg)
+    if files:
+        tls = {"ssl_certfile": files[0], "ssl_keyfile": files[1]}
+    elif cfg.tls_cert or cfg.tls_key:
+        print("NOTE: tls_cert/tls_key are set but the files are missing, so OMEGA serves plain http. "
+              "The microphone works only over https (see README).", flush=True)
     # OMEGA_PORT lets the desktop launcher (or a second copy for testing) pick another port.
     cfg.port = int(os.environ.get("OMEGA_PORT") or cfg.port)
     if cfg.first_run:

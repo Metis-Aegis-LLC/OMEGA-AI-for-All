@@ -162,6 +162,29 @@ def _fill(cls, raw: dict | None):
     return obj
 
 
+def tls_files(cfg: Config) -> tuple[str, str] | None:
+    """(cert, key) when both are set and both files exist, else None. OMEGA serves https only then;
+    with the files missing it falls back to plain http, and everything that builds OMEGA's address must agree."""
+    if not (cfg.tls_cert and cfg.tls_key):
+        return None
+    cert, key = os.path.expanduser(cfg.tls_cert), os.path.expanduser(cfg.tls_key)
+    return (cert, key) if os.path.isfile(cert) and os.path.isfile(key) else None
+
+
+def cert_name(cert: str) -> str:
+    """The first exact (non-wildcard) DNS name in a certificate, or "" if it can't be read.
+    A browser accepts the certificate only for that name, not for the node's IP address."""
+    try:
+        import ssl
+        info = ssl._ssl._test_decode_cert(cert)  # stdlib; there is no public way to read a cert file's names
+    except Exception:
+        return ""
+    for kind, value in info.get("subjectAltName", ()):
+        if kind == "DNS" and "*" not in value:
+            return value
+    return ""
+
+
 def config_path(path: str | os.PathLike | None = None) -> Path:
     """config.yaml: the given path, else OMEGA_CONFIG, else the one beside the code."""
     return Path(path or os.environ.get("OMEGA_CONFIG") or ROOT / "config.yaml").expanduser()

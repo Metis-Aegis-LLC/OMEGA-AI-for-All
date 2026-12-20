@@ -60,6 +60,8 @@ class Conversations:
                 d = json.loads(p.read_text(encoding="utf-8"))
             except ValueError:
                 continue
+            if d.get("participant") != name:  # "foo--*" also matches files of a participant named "foo--bar"
+                continue
             out.append({"id": d["id"], "created": d.get("created"), "closed": d.get("closed", False),
                         "turns": len(d.get("turns", []))})
         return out

@@ -207,3 +207,12 @@ def test_searxng_results_without_a_host_are_left_out():
             return "k"
     out = asyncio.run(R()._searxng(None, "q"))
     assert [o["url"] for o in out] == ["https://example.org/p"]
+
+
+def test_listing_a_participant_shows_only_its_own_conversations(tmp_path):
+    from omega.participants import Conversations
+    convs = Conversations(tmp_path)
+    convs.save(convs.load("foo", "aaaaaa"))
+    convs.save(convs.load("foo--bar", "bbbbbb"))  # its file name also starts with "foo--"
+    assert [c["id"] for c in convs.list("foo")] == ["aaaaaa"]
+    assert [c["id"] for c in convs.list("foo--bar")] == ["bbbbbb"]

@@ -18,6 +18,7 @@ import os
 import platform
 import shutil
 import signal
+import ssl
 import subprocess
 import sys
 import threading
@@ -57,12 +58,39 @@ def child_cmd(part: str, *args: str) -> list[str]:
     return [sys.executable, "-m", f"omega.{part}", *args]
 
 
+# "Does something answer here?" checks on this node only. OMEGA's certificate names the node's tailnet name, not
+# 127.0.0.1 or its IP, so these checks don't verify it; the browser, which gets the named address, does.
+_LOCAL_TLS = ssl.create_default_context()
+_LOCAL_TLS.check_hostname = False
+_LOCAL_TLS.verify_mode = ssl.CERT_NONE
+
+
 def answers(url: str, timeout: float = 1.5) -> bool:
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as r:
+        with urllib.request.urlopen(url, timeout=timeout, context=_LOCAL_TLS if url.startswith("https:") else None) as r:
             return r.status < 500
     except Exception:
         return False
+
+
+def app_url(cfg, port: int) -> str:
+    """The address to open OMEGA at. https only when the certificate files exist (else the server serves http), and then
+    at the certificate's own name, so the browser accepts it."""
+    local = cfg.host in ("127.0.0.1", "localhost")
+    if cfg.first_run:
+        return f"http://127.0.0.1:{port}/"
+    files = config_mod.tls_files(cfg)
+    if not files:
+        return f"http://{'127.0.0.1' if local or cfg.host == '0.0.0.0' else cfg.host}:{port}/"
+    name = "" if local else config_mod.cert_name(files[0])
+    return f"https://{name or ('127.0.0.1' if local or cfg.host == '0.0.0.0' else cfg.host)}:{port}/"
+
+
+def ping_urls(cfg, port: int, url: str) -> list[str]:
+    """Where a running OMEGA would answer: the address it's opened at, and this computer's own address for it."""
+    scheme = "https" if config_mod.tls_files(cfg) and not cfg.first_run else "http"
+    near = "127.0.0.1" if cfg.first_run or cfg.host in ("127.0.0.1", "localhost", "0.0.0.0") else cfg.host
+    return [f"{scheme}://{near}:{port}/api/ping", url + "api/ping"]
 
 
 class Children:
@@ -126,11 +154,11 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.setdefault("OMEGA_DATA", str(user_dir("data")))
     cfg = config_mod.load()
     port = int(os.environ.get("OMEGA_PORT") or cfg.port)
-    url = f"http://127.0.0.1:{port}/" if cfg.first_run or cfg.host in ("127.0.0.1", "0.0.0.0", "localhost") \
-        else f"{'https' if cfg.tls_cert else 'http'}://{cfg.host}:{port}/"
+    url = app_url(cfg, port)
+    pings = ping_urls(cfg, port, url)
     kids = Children(cfg.data / "logs")
 
-    if answers(f"http://127.0.0.1:{port}/api/ping") or answers(url + "api/ping"):
+    if any(answers(u) for u in pings):
         print(f"{APP} is already running; opening it.")
         if not a.no_browser:
             webbrowser.open(url)
@@ -152,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
 
     server = kids.start("omega", child_cmd("server"), env={"OMEGA_PORT": str(port), "OMEGA_LAUNCHED": "1"})
     for _ in range(120):
-        if server.poll() is not None or answers(f"http://127.0.0.1:{port}/api/ping") or answers(url + "api/ping"):
+        if server.poll() is not None or any(answers(u) for u in pings):
             break
         time.sleep(0.5)
     if server.poll() is not None:
