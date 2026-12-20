@@ -436,11 +436,12 @@
   }
   O.syncModeSeg = () => {
     const v = O.view || 'chat';
-    ['chat', 'search', 'agent'].forEach((k) => $(`#mode-${k}`)?.classList.toggle('on', v === 'chat' && C.mode === k));
+    ['chat', 'search'].forEach((k) => $(`#mode-${k}`)?.classList.toggle('on', v === 'chat' && C.mode === k));
     $('#mode-learn')?.classList.toggle('on', v === 'learn');
     $('#mode-train')?.classList.toggle('on', v === 'train');
   };
   function setMode(m) {
+    if (m !== 'chat' && m !== 'search') m = 'chat';
     if (m !== 'chat' && participantOf(C.model)) {
       if (C.messages.length) newChat();
       if (S.state?.chat_model) { C.model = S.state.chat_model; $('#model-pick').value = C.model; }
@@ -451,7 +452,7 @@
     if (!S.locked && O.view === 'chat') O.Living.set(m === 'search' ? 'search' : 'chat');
     drawAttachments(); setBusy(S.busy);
   }
-  ['chat', 'search', 'agent'].forEach((k) => {
+  ['chat', 'search'].forEach((k) => {
     $(`#mode-${k}`).onclick = async () => {
       if (O.view !== 'chat') { O.views[O.view]?.close?.(); await O.show('chat'); }
       setMode(k);
@@ -480,7 +481,6 @@
     C.model = known(C.model) ? C.model : st.chat_model;
     pick.value = C.model;
     $('#think-pick').value = S.prefs.chat_thinking || 'on';
-    $('#mode-agent').hidden = !st.hermes;
     $('#mode-train').hidden = st.training === false;
     const train = document.querySelector('.nav-item[data-view="train"]');
     if (train) train.hidden = st.training === false;  // training: false in config.yaml
